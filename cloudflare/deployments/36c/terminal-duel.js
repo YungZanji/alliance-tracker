@@ -29,3 +29,8 @@ export async function reconcileTerminal(snapshots,env) {
  ON CONFLICT(cycle_id,cycle_week,day_index) DO UPDATE SET alliance_score=excluded.alliance_score,opponent_score=excluded.opponent_score,is_win=excluded.is_win,captured_at=excluded.captured_at,source_hash=excluded.source_hash,opponent_abbr=excluded.opponent_abbr,outcome_source=excluded.outcome_source`).bind(meta.cycle_id,meta.cycle_week,meta.week_id,meta.week_start_time,r.allianceScore,r.vsAllianceScore,r.isWin,evidence.at,evidence.sourceHash,evidence.opponent).run();
  return {applied:true,dayIndex:6,allianceScore:r.allianceScore,opponentScore:r.vsAllianceScore,isWin:r.isWin===1};
 }
+
+export function filterResetRanks(snapshots) {
+ const hasWeekly=snapshots.some(s=>s.context?.rankTypeLabel==='weekly_own_alliance'&&s.rows?.some(r=>Number(r.score)>0));
+ return hasWeekly?snapshots.filter(s=>!(['current_day_combined','completed_days'].includes(s.context?.rankTypeLabel)&&s.rows?.length&&s.rows.every(r=>Number(r.score)===0))):snapshots;
+}

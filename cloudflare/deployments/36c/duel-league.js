@@ -10,15 +10,33 @@ export function opponentStages(teams) {
     return {week:index+1,teams:ordered.slice(other,other+size)};
   });
 }
+export function roundHistory(team) {
+ const raw=String(team?.round_result||'').trim();
+ if(!raw)return [];
+ const parts=raw.split(';');
+ return parts.length<=4&&parts.every(p=>p==='0'||p==='1')?parts.map(Number):[];
+}
+export function titleStatus(team,week) {
+ const history=roundHistory(team);
+ if(history.slice(0,week).includes(0))return 'eliminated';
+ if(history.length>=week)return 'advanced';
+ return 'pending';
+}
 export function leagueMarkup(league) {
   const stages=opponentStages(league.teams||[]);
   const current=new Map((league.latestTeams||[]).map(t=>[t.alliance_id,t]));
-  return `<header class="league-heading"><div class="eyebrow">36C · DUEL LEAGUE</div><h1>Road to the Final</h1><p>Our possible opponents if we win each week.</p>${league.group?`<p class="muted">Group ${escapeHTML(league.group.replaceAll('_','-'))}${league.currentWeek?' · Week '+escapeHTML(league.currentWeek):''}</p>`:''}</header>
-    ${!stages.length?'<div class="empty">Waiting for a complete week-one league capture to establish the opening bracket.</div>':`<div class="league-path">${stages.map(stage=>`<section class="league-stage"><div class="league-stage-head"><h2>Week ${stage.week}</h2><span>${stage.teams.length===1?'Opening opponent':stage.teams.length+' possible opponents'}</span></div><div class="league-candidates">${stage.teams.map(seed=>{
+  const ownHistory=roundHistory(current.get(OWN));
+  const wins=ownHistory.includes(0)?0:ownHistory.length;
+  const next=stages[wins]?.teams.filter(t=>{const h=roundHistory(current.get(t.alliance_id));return h.length>=wins&&!h.slice(0,wins).includes(0);})||[];
+  const nextLabel=ownHistory.includes(0)?'36C is outside the title path':wins===4?'36C won the league':next.length===1?'Next opponent: '+next[0].alliance_abbr:next.length>1?'Next opponent: awaiting results':'';
+  return `<header class="league-heading"><div class="eyebrow">36C · DUEL LEAGUE</div><h1>Road to the Final</h1><p>Our path to the final. Confirmed results update after each sync.</p>${nextLabel?`<p><strong>${escapeHTML(nextLabel)}</strong></p>`:''}${league.group?`<p class="muted">Group ${escapeHTML(league.group.replaceAll('_','-'))}${ownHistory.length?' · '+ownHistory.length+' completed round'+(ownHistory.length===1?'':'s'):''}</p>`:''}</header>
+    ${!stages.length?'<div class="empty">Waiting for a complete week-one league capture to establish the opening bracket.</div>':`<div class="league-path">${stages.map(stage=>`<section class="league-stage"><div class="league-stage-head"><h2>Week ${stage.week}</h2><span>${stage.teams.length===1?'Opening opponent':stage.teams.filter(t=>titleStatus(current.get(t.alliance_id)||t,stage.week)!=='eliminated').length+' contenders remaining'}</span></div><div class="league-candidates">${[...stage.teams].sort((a,b)=>(titleStatus(current.get(a.alliance_id)||a,stage.week)==='eliminated')-(titleStatus(current.get(b.alliance_id)||b,stage.week)==='eliminated')).map(seed=>{
       const team=current.get(seed.alliance_id)||seed;
-      return `<article class="league-team"><div class="league-team-top"><strong>${escapeHTML(team.alliance_abbr)}</strong><span>State ${escapeHTML(team.server_id)}</span></div><p>${escapeHTML(team.alliance_name)}</p></article>`;
+      const status=titleStatus(team,stage.week);
+      const message=status==='eliminated'?'Eliminated from title path':status==='advanced'?'Advanced · win confirmed':roundHistory(team).length>=stage.week-1?'In contention':'Awaiting results';
+      return `<article class="league-team is-${status}"><div class="league-team-top"><strong>${escapeHTML(team.alliance_abbr)}</strong><span>State ${escapeHTML(team.server_id)}</span></div><p>${escapeHTML(team.alliance_name)}</p><span class="league-team-status">${message}</span></article>`;
     }).join('')}</div></section>`).join('<div class="league-connector" aria-hidden="true">↓</div>')}</div>`}
-    <p class="muted league-note">Updated through Direct Duel Sync. Potential opponents follow the opening bracket.</p>`;
+    <p class="muted league-note">Updated through Direct Duel Sync. Eliminated alliances remain visible as match history.</p>`;
 }
 export async function renderDuelLeague(main) {
   main.innerHTML='<section class="card league-page"><h1>Duel League</h1><p role="status">Loading league…</p></section>';

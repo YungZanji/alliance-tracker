@@ -1,4 +1,4 @@
-import { reconcileTerminal } from './terminal-duel.js';
+import { reconcileTerminal, filterResetRanks } from './terminal-duel.js';
 import { handleLifetimeContribution } from './lifetime-contribution.js';
 import { handleLeague } from './catalog-power.js';
 import { handleOwnerLogin } from './src/scoring-entry-v161.js';
@@ -48,6 +48,9 @@ export default {
           snapshot.rows = snapshot.rows.map(row => row?.mvp && !rows.some(member => String(member.uid) === String(row.mvp.uid)) ? { ...row, mvp: null } : row);
         }
       }
+      // During Sunday rollover daily lists can already belong to the next opponent.
+      // Keep league/group updates but never persist zero reset ranks into the prior week.
+      body.snapshots=filterResetRanks(snapshots);
       const headers = new Headers(request.headers);
       headers.delete('content-length');
       const response=await portal.fetch(new Request(request.url, { method: 'POST', headers, body: JSON.stringify(body) }), { ...env, UPLOAD_TOKEN: env.UPLOAD_TOKEN_36C }, ctx);

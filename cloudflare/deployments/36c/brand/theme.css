@@ -89,3 +89,23 @@ html[data-theme="dark"] .btn-primary{color:#151710}
 .contribution-info summary:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
 .contribution-info[open]{display:block;margin-top:8px;max-width:480px}
 .contribution-info>div{padding:10px 0;color:var(--muted);line-height:1.5}
+
+/* Semantic status colors use each theme's readable foreground/background pair. */
+:root { --green:#166534;--green-soft:#e4f2e7;--red:#9f202c;--red-soft:#fbe7e9;--amber:#785516;--amber-soft:#f5ecd6; }
+html[data-theme="dark"] { --green:#8fca9d;--green-soft:#1c3022;--red:#f29896;--red-soft:#3a2221;--amber:#dfbe7e;--amber-soft:#342c1b; }
+.duel-result-badge.win,.badge-green {color:var(--green);background:var(--green-soft);border-color:var(--green)}
+.duel-result-badge.loss,.badge-red {color:var(--red);background:var(--red-soft);border-color:var(--red)}
+.duel-result-badge.secured,.duel-result-badge.reduced,.badge-amber {color:var(--amber);background:var(--amber-soft);border-color:var(--amber)}
+.league-team.is-eliminated {border-style:dashed}
+.league-team-status {display:block;margin-top:6px;font-size:.75rem;font-weight:700;color:var(--muted)}
+.league-team.is-eliminated .league-team-status {color:var(--red)}
+.league-team.is-advanced .league-team-status {color:var(--green)}
+.poll-list-item>span,.poll-detail-head p,.poll-metric span,.poll-option-card span,.poll-participant-head p,.poll-participant-table td small,.poll-archive-meta,.audit-history-body>small{color:var(--muted)}
+.poll-list-item b{color:var(--green)}.poll-list-item em{color:var(--amber)}
+.poll-status,.audit-type-badge{color:var(--blue);background:var(--blue-soft)}
+.polls-page .eyebrow{color:var(--blue)}
+.poll-filter{background:var(--card-2);color:var(--muted);border-color:var(--line)}
+.poll-filter.active,.poll-option-card.answer-filter-active:after{background:var(--blue-soft);color:var(--blue);border-color:var(--blue)}
+.poll-choice,.activity-card-main>b{color:var(--green);background:var(--green-soft)}
+.poll-choice.missing{color:var(--amber);background:var(--amber-soft)}
+.login-history-card.failed .activity-card-main>b{color:var(--red);background:var(--red-soft)}
