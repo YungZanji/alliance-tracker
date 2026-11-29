@@ -56,6 +56,7 @@ jobs:
         run: |
           node deployments/36c/verify-league.mjs
           node deployments/36c/verify-lifetime.mjs
+          node deployments/36c/verify-terminal.mjs
       - name: Apply only clean 36C migrations
         run: npx wrangler d1 migrations apply alliance-tracker-36c-db --remote --config .build-36c/wrangler.jsonc
       - name: Deploy 36C

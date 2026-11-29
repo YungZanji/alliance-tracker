@@ -1,3 +1,4 @@
+import { reconcileTerminal } from './terminal-duel.js';
 import { handleLifetimeContribution } from './lifetime-contribution.js';
 import { handleLeague } from './catalog-power.js';
 import { handleOwnerLogin } from './src/scoring-entry-v161.js';
@@ -48,7 +49,13 @@ export default {
       }
       const headers = new Headers(request.headers);
       headers.delete('content-length');
-      return portal.fetch(new Request(request.url, { method: 'POST', headers, body: JSON.stringify(body) }), { ...env, UPLOAD_TOKEN: env.UPLOAD_TOKEN_36C }, ctx);
+      const response=await portal.fetch(new Request(request.url, { method: 'POST', headers, body: JSON.stringify(body) }), { ...env, UPLOAD_TOKEN: env.UPLOAD_TOKEN_36C }, ctx);
+      if(!response.ok)return response;
+      const result=await response.json();
+      try { result.terminalReconciliation=await reconcileTerminal(body.snapshots,env); }
+      catch { return Response.json({ok:false,error:'Scores uploaded, but final day reconciliation failed. Retrying is safe.'},{status:500}); }
+      const outputHeaders=new Headers(response.headers);outputHeaders.delete('content-length');
+      return Response.json(result,{status:response.status,headers:outputHeaders});
     }
     if (url.pathname === '/api/health') {
       return Response.json({ ok: true, profileId: '36c-261', alliance: '36C',

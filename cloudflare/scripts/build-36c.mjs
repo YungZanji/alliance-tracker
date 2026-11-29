@@ -70,6 +70,9 @@ for (const dir of ['src', 'public']) {
       text = text.replace('if (!credential && allowBootstrap && Number(player.is_admin || 0) === 1)',
         'if (false /* Legacy default password bootstrap disabled for 36C */)');
     }
+    if (file === 'scoring-entry-v152.js') {
+      text=text.replace('outcome_source=excluded.outcome_source\n  `)', "outcome_source=excluded.outcome_source\n    WHERE duel_results.outcome_source <> 'validated_terminal_official'\n  `)");
+    }
     fs.writeFileSync(target, text);
   }
 }
@@ -122,6 +125,14 @@ fs.writeFileSync(htmlPath, html);
 fs.cpSync(path.join(root, 'deployments/36c/migrations'), path.join(out, 'migrations'), { recursive: true });
 fs.copyFileSync(path.join(root, 'deployments/36c/entry.js'), path.join(out, 'entry.js'));
 fs.copyFileSync(path.join(root, 'deployments/36c/catalog-power.js'), path.join(out, 'catalog-power.js'));
+fs.copyFileSync(path.join(root,'deployments/36c/terminal-duel.js'),path.join(out,'terminal-duel.js'));
+const ranksPath=path.join(out,'public/app-v062.js');
+let ranks=fs.readFileSync(ranksPath,'utf8');
+const rankPattern=/const allianceRank = metric === 'weekly'[\s\S]*?Number\(row.dayAlliancePositions\?\.\[dayIndex\] \|\| fallbackAllianceRank\);/;
+if(!rankPattern.test(ranks))throw new Error('Duel rank renderer changed');
+ranks=ranks.replace(rankPattern,'const allianceRank = fallbackAllianceRank;');
+fs.writeFileSync(ranksPath,ranks);
+
 fs.writeFileSync(path.join(out, 'wrangler.jsonc'), JSON.stringify({
   name: profile.workerName, main: './entry.js',
   compatibility_date: '2026-08-07', compatibility_flags: ['nodejs_compat'],
