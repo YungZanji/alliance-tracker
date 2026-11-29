@@ -3,7 +3,7 @@ import json
 import re
 import time
 import threading
-from tkinter import filedialog
+from tkinter import filedialog, ttk
 from pathlib import Path
 from typing import Any
 import customtkinter as ctk
@@ -13,47 +13,38 @@ from capture import decode_response
 from own_alliance import ALLIANCE_ID, METRICS, roster_members, usable_profile, observation, with_history, write_exports, import_mining_jsonl
 from utils import APP_DATA_DIR, SESSIONS_DIR, utc_now
 
-def stabilize_scrollbars() -> None:
-    """Avoid CTk 5.2.2 recursively drawing unchanged canvas/textbox thumbs."""
-    scrollbar=ctk.CTkScrollbar
-    if getattr(scrollbar.set,"_alliance_stable",False):
-        return
-    original=scrollbar.set
-    def set_position(widget,first,last):
-        position=(float(first),float(last))
-        if getattr(widget,"_alliance_last_position",None)==position:
-            return
-        widget._alliance_last_position=position
-        try:
-            return original(widget,first,last)
-        except Exception:
-            widget._alliance_last_position=None
-            raise
-    set_position._alliance_stable=True
-    scrollbar.set=set_position
-
 class App(PreviousApp):
     """Own-alliance requests/export only. Never uploads power or sends messages."""
     def page(self, key: str, title: str, subtitle: str) -> Any:
         page = ctk.CTkScrollableFrame(self.content, fg_color="transparent")
+        # Native scrollbar.set does not call update_idletasks recursively as
+        # CTk 5.2.2 does. Multiple page canvases can otherwise trap Windows layout.
+        page._scrollbar.destroy()
+        page._scrollbar=ttk.Scrollbar(page._parent_frame,orient="vertical",command=page._parent_canvas.yview)
+        page._parent_canvas.configure(yscrollcommand=page._scrollbar.set)
+        page._create_grid()
         page.grid(row=0,column=0,sticky="nsew",padx=20,pady=16)
         page.grid_remove()
         self.pages[key] = page
         ctk.CTkLabel(page,text=title,font=(self.font,28,"bold"),text_color=Colors.TEXT).pack(anchor="w")
         ctk.CTkLabel(page,text=subtitle,wraplength=650,justify="left",text_color=Colors.MUTED).pack(anchor="w",pady=(2,16))
-        def wrap(event: Any) -> None:
-            width=max(220,event.width-30)
+        def apply_wrap() -> None:
+            page._own_wrap_job=None
+            width=max(220,page._parent_canvas.winfo_width()-30)
             if getattr(page,"_own_wrap_width",None)==width:
                 return
             page._own_wrap_width=width
             for label in self._walk(page):
-                if isinstance(label,ctk.CTkLabel):
+                if isinstance(label,ctk.CTkLabel) and label.cget("wraplength")!=width:
                     label.configure(wraplength=width)
-        page.bind("<Configure>",wrap,add="+")
+        def wrap(event: Any) -> None:
+            if getattr(page,"_own_wrap_job",None) is not None:
+                page.after_cancel(page._own_wrap_job)
+            page._own_wrap_job=page.after(100,apply_wrap)
+        page._parent_canvas.bind("<Configure>",wrap,add="+")
         return page
 
     def __init__(self) -> None:
-        stabilize_scrollbars()
         self.own_active=False
         self.own_generation=0
         super().__init__()

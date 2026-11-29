@@ -17,10 +17,13 @@ with tempfile.TemporaryDirectory() as tmp:
         sys.__stderr__.flush()
         os._exit(1)
     tkinter.Tk.report_callback_exception=staticmethod(fail_callback)
+    print("Constructing desktop UI",flush=True)
     app=App()
+    print("Desktop UI constructed",flush=True)
     try:
         app.capture.attach=lambda *a,**k: (_ for _ in ()).throw(AssertionError("UI test must not attach"))
         for width,height in [(980,650),(1160,750),(1450,900)]:
+            print(f"Checking window {width}x{height}",flush=True)
             app.geometry(f"{width}x{height}")
             app.update_idletasks()
             for key,page in app.pages.items():
@@ -29,6 +32,9 @@ with tempfile.TemporaryDirectory() as tmp:
                 app.update_idletasks()
                 assert page._parent_canvas.winfo_width()>0,key
                 assert page._parent_canvas.winfo_height()>0,key
+        import time
+        time.sleep(.15)
+        app.update()
         app.show("power")
         app.update_idletasks()
         app.pages["power"]._parent_canvas.yview_moveto(1)
