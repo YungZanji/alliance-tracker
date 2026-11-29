@@ -13,20 +13,29 @@ from capture import decode_response
 from own_alliance import ALLIANCE_ID, METRICS, roster_members, usable_profile, observation, with_history, write_exports, import_mining_jsonl
 from utils import APP_DATA_DIR, SESSIONS_DIR, utc_now
 
+def stabilize_scrollbars() -> None:
+    """Avoid CTk 5.2.2 recursively drawing unchanged canvas/textbox thumbs."""
+    scrollbar=ctk.CTkScrollbar
+    if getattr(scrollbar.set,"_alliance_stable",False):
+        return
+    original=scrollbar.set
+    def set_position(widget,first,last):
+        position=(float(first),float(last))
+        if getattr(widget,"_alliance_last_position",None)==position:
+            return
+        widget._alliance_last_position=position
+        try:
+            return original(widget,first,last)
+        except Exception:
+            widget._alliance_last_position=None
+            raise
+    set_position._alliance_stable=True
+    scrollbar.set=set_position
+
 class App(PreviousApp):
     """Own-alliance requests/export only. Never uploads power or sends messages."""
     def page(self, key: str, title: str, subtitle: str) -> Any:
         page = ctk.CTkScrollableFrame(self.content, fg_color="transparent")
-        # CustomTkinter redraws its scrollbar using update_idletasks. With many
-        # scrollable pages, repeated identical notifications can reenter layout.
-        # Record before drawing so nested callbacks stop at unchanged fractions.
-        def scroll_thumb(first: str, last: str) -> None:
-            position=(float(first),float(last))
-            if getattr(page,"_own_scroll_position",None)==position:
-                return
-            page._own_scroll_position=position
-            page._scrollbar.set(first,last)
-        page._parent_canvas.configure(yscrollcommand=scroll_thumb)
         page.grid(row=0,column=0,sticky="nsew",padx=20,pady=16)
         page.grid_remove()
         self.pages[key] = page
@@ -44,6 +53,7 @@ class App(PreviousApp):
         return page
 
     def __init__(self) -> None:
+        stabilize_scrollbars()
         self.own_active=False
         self.own_generation=0
         super().__init__()
