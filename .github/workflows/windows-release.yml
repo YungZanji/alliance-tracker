@@ -36,7 +36,10 @@ jobs:
 
       - name: Run build checks
         working-directory: desktop
-        run: python verify_build.py
+        run: |
+          python verify_build.py
+          python verify_own_alliance.py
+          python verify_own_alliance_ui.py
 
       - name: Build executable
         run: pyinstaller --noconfirm --clean desktop/AllianceTracker.spec

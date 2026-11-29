@@ -1,0 +1,29 @@
+"""Windows CI layout smoke test. Never attaches to or sends requests to the game."""
+import os
+import tempfile
+from pathlib import Path
+
+with tempfile.TemporaryDirectory() as tmp:
+    os.environ["LOCALAPPDATA"]=tmp
+    from app_own_alliance_v186 import App
+    import customtkinter as ctk
+    app=App()
+    try:
+        app.capture.attach=lambda *a,**k: (_ for _ in ()).throw(AssertionError("UI test must not attach"))
+        for width,height in [(980,650),(1160,750),(1450,900)]:
+            app.geometry(f"{width}x{height}")
+            app.update_idletasks()
+            for key,page in app.pages.items():
+                assert isinstance(page,ctk.CTkScrollableFrame),key
+                app.show(key)
+                app.update_idletasks()
+                assert page._parent_canvas.winfo_width()>0,key
+                assert page._parent_canvas.winfo_height()>0,key
+        app.show("power")
+        app.update_idletasks()
+        app.pages["power"]._parent_canvas.yview_moveto(1)
+        app.update_idletasks()
+        assert app.own_pull.winfo_exists()
+        print("Verified scrollable page construction and resizing at three window sizes without game attachment.")
+    finally:
+        app.destroy()
