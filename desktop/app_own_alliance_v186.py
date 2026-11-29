@@ -17,6 +17,16 @@ class App(PreviousApp):
     """Own-alliance requests/export only. Never uploads power or sends messages."""
     def page(self, key: str, title: str, subtitle: str) -> Any:
         page = ctk.CTkScrollableFrame(self.content, fg_color="transparent")
+        # CustomTkinter redraws its scrollbar using update_idletasks. With many
+        # scrollable pages, repeated identical notifications can reenter layout.
+        # Record before drawing so nested callbacks stop at unchanged fractions.
+        def scroll_thumb(first: str, last: str) -> None:
+            position=(float(first),float(last))
+            if getattr(page,"_own_scroll_position",None)==position:
+                return
+            page._own_scroll_position=position
+            page._scrollbar.set(first,last)
+        page._parent_canvas.configure(yscrollcommand=scroll_thumb)
         page.grid(row=0,column=0,sticky="nsew",padx=20,pady=16)
         page.grid_remove()
         self.pages[key] = page
