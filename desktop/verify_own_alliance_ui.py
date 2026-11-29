@@ -1,5 +1,7 @@
 """Windows CI layout smoke test. Never attaches to or sends requests to the game."""
 import os
+import faulthandler
+faulthandler.dump_traceback_later(90,exit=True)
 import tempfile
 from pathlib import Path
 
@@ -27,3 +29,4 @@ with tempfile.TemporaryDirectory() as tmp:
         print("Verified scrollable page construction and resizing at three window sizes without game attachment.")
     finally:
         app.destroy()
+        faulthandler.cancel_dump_traceback_later()

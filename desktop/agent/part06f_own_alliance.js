@@ -11,3 +11,9 @@ rpc.exports.queueOwnAllianceRead = function(command, ids) {
   directDuelQueue.push({requestId,mode:'own-alliance',commands:[command],chunk,tries:0});
   return {requestId,requestCount:ids.length};
 };
+rpc.exports.cancelOwnAllianceReads = function(ids) {
+  const owned=new Set(Array.isArray(ids)?ids:[]);
+  const before=directDuelQueue.length;
+  directDuelQueue=directDuelQueue.filter(item=>item.mode!=='own-alliance'||!owned.has(item.requestId));
+  return {cancelled:before-directDuelQueue.length};
+};

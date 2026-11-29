@@ -24,6 +24,9 @@ class App(PreviousApp):
         ctk.CTkLabel(page,text=subtitle,wraplength=650,justify="left",text_color=Colors.MUTED).pack(anchor="w",pady=(2,16))
         def wrap(event: Any) -> None:
             width=max(220,event.width-30)
+            if getattr(page,"_own_wrap_width",None)==width:
+                return
+            page._own_wrap_width=width
             for label in self._walk(page):
                 if isinstance(label,ctk.CTkLabel):
                     label.configure(wraplength=width)
@@ -93,7 +96,9 @@ class App(PreviousApp):
             raise RuntimeError("Game capture bridge detached.")
         self.own_boundary=utc_now()
         result=dict(script.exports_sync.queue_own_alliance_read(command,ids) or {})
-        self.own_request_ids.add(result.get("requestId"))
+        if not isinstance(result.get("requestId"),int):
+            raise RuntimeError("Read queue did not acknowledge the request.")
+        self.own_request_ids.add(result["requestId"])
         self.write(f"Own alliance: queued {command}, {len(ids)} identities; alliance {self.own_aid}")
 
     def _own_tick(self,generation: int) -> None:
@@ -202,6 +207,10 @@ class App(PreviousApp):
         sid=getattr(self,"own_session","")
         self.own_status.configure(text=reason)
         try:
+            script=self.capture.state.script
+            if script is not None:
+                try: script.exports_sync.cancel_own_alliance_reads(list(self.own_request_ids))
+                except Exception as error: self.write("Queued-read cancellation unavailable: "+str(error))
             if self.capture.state.capturing and self.session_id==sid:
                 self.capture.stop()
             if sid:

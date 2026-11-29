@@ -35,6 +35,7 @@ jobs:
           python desktop/make_icon.py
 
       - name: Run build checks
+        timeout-minutes: 3
         working-directory: desktop
         run: |
           python verify_build.py
