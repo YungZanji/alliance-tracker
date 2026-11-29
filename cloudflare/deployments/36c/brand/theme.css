@@ -109,3 +109,30 @@ html[data-theme="dark"] { --green:#8fca9d;--green-soft:#1c3022;--red:#f29896;--r
 .poll-choice,.activity-card-main>b{color:var(--green);background:var(--green-soft)}
 .poll-choice.missing{color:var(--amber);background:var(--amber-soft)}
 .login-history-card.failed .activity-card-main>b{color:var(--red);background:var(--red-soft)}
+
+/* Clear title-path hierarchy: gold matchup, green 36C wins, red exits. */
+.league-matchup{margin:20px 0;padding:22px;border:2px solid var(--blue);border-radius:18px;background:linear-gradient(120deg,var(--blue-soft),var(--card));box-shadow:var(--shadow)}
+.league-matchup-label{display:block;font-size:.75rem;letter-spacing:.12em;font-weight:900;color:var(--blue)}
+.league-matchup>strong{display:block;margin:8px 0;font-size:clamp(1.6rem,4vw,2.5rem);line-height:1.2}
+.league-matchup>strong>span{font-size:.6em;color:var(--muted);padding:0 8px}
+.league-matchup>p{font-size:.85rem;color:var(--muted)}
+.league-stage{border-width:2px;padding:18px;border-radius:16px}
+.league-stage.round-current{border-color:var(--blue);background:var(--blue-soft)}
+.league-stage.round-complete{border-color:var(--green)}
+.league-stage-head h2{display:flex;align-items:center;gap:10px;font-size:1.15rem}
+.league-round-number{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--card);border:2px solid var(--line);color:var(--ink)}
+.round-complete .league-round-number{background:var(--green-soft);color:var(--green);border-color:var(--green)}
+.round-current .league-round-number{background:var(--blue);color:var(--page);border-color:var(--blue)}
+.league-team{border-style:solid;border-width:2px;padding:16px}
+.league-team strong{font-size:1.15rem;color:var(--ink)}
+.league-team.card-current{grid-column:1/-1;border-color:var(--blue);background:var(--card);box-shadow:inset 5px 0 var(--blue)}
+.league-team.card-defeated{border-color:var(--green);background:var(--green-soft);box-shadow:inset 5px 0 var(--green)}
+.league-team.card-out{border-color:var(--line);background:var(--card-2)}
+.league-team.card-contender{border-color:var(--amber);background:var(--card)}
+.league-team-status{display:inline-block;margin-top:12px;padding:6px 10px;border-radius:6px;font-size:.75rem;font-weight:850;line-height:1.4}
+.card-current .league-team-status{color:var(--blue);background:var(--blue-soft);border:1px solid var(--blue)}
+.card-defeated .league-team-status{color:var(--green);background:var(--card);border:1px solid var(--green)}
+.card-out .league-team-status{color:var(--red);background:var(--red-soft);border:1px solid var(--red)}
+.card-contender .league-team-status{color:var(--amber);background:var(--amber-soft);border:1px solid var(--amber)}
+.league-connector{font-size:28px;font-weight:bold;padding:10px}
+@media(max-width:600px){.league-stage{padding:12px}.league-team{padding:11px}.league-team-status{font-size:.7rem;padding:5px 7px}.league-matchup{padding:16px}.league-stage-head{align-items:flex-start}}

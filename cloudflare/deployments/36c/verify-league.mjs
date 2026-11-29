@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {opponentStages,leagueMarkup,roundHistory,titleStatus} from './duel-league.js';
+import {opponentStages,leagueMarkup,roundHistory,titleStatus,cardState} from './duel-league.js';
 import {readLeague,handleLeague} from './catalog-power.js';
 const owner='0beb659cf5274a96952d91401ae41698';
 const teams=Array.from({length:16},(_,i)=>({alliance_id:i===4?owner:String(i),league_position:i+1}));
@@ -31,8 +31,16 @@ const ui=fs.readFileSync(new URL('./duel-league.js',import.meta.url),'utf8');ass
 console.log('Verified compact cards, escaped alliance names, bracket branches, opening/latest field selection, guest denial and paused routes.');
 
 const progressField=Array.from({length:16},(_,i)=>({alliance_id:i===4?owner:String(i),league_position:i+1,alliance_abbr:['Cake','UF3R','NDSY','WDZ','36C','JTB','SDT1','LIT0','VaLK','KOL1','yuen','CatX','DX10','4561','WSAA','PFB'][i],round_result:[0,1,1,0,1,0,0,1,1,0,1,0,0,1,1,0][i].toString()}));
-assert(leagueMarkup({teams:progressField,latestTeams:progressField}).includes('Next opponent: LIT0'));
+assert(leagueMarkup({teams:progressField,latestTeams:progressField}).includes('Current opponent: LIT0'));
 assert.deepEqual(opponentStages(progressField).map(s=>s.teams.filter(t=>titleStatus(t,s.week)!=='eliminated').map(t=>t.alliance_abbr)),[[],['LIT0'],['UF3R','NDSY'],['VaLK','yuen','4561','WSAA']]);
 assert.deepEqual(roundHistory({round_result:'unexpected'}),[]);
 assert.equal(titleStatus({round_result:'1;0'},3),'eliminated');
 console.log('Verified confirmed first-round progression and unknown-result handling.');
+
+const lit=progressField.find(t=>t.alliance_abbr==='LIT0');
+assert.equal(cardState(progressField.find(t=>t.alliance_abbr==='JTB'),1,[1],lit.alliance_id).kind,'defeated');
+assert.equal(cardState(lit,2,[1],lit.alliance_id).kind,'current');
+assert.equal(cardState(progressField.find(t=>t.alliance_abbr==='SDT1'),2,[1],lit.alliance_id).kind,'out');
+assert.equal(cardState(progressField.find(t=>t.alliance_abbr==='NDSY'),3,[1],lit.alliance_id).kind,'contender');
+assert.notEqual(cardState(progressField.find(t=>t.alliance_abbr==='WDZ'),3,[1],lit.alliance_id).kind,'defeated');
+console.log('Verified distinct current opponent, defeated-by-36C, other exits and potential contenders.');
