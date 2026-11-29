@@ -14,6 +14,10 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
@@ -39,7 +43,9 @@ jobs:
         working-directory: desktop
         run: |
           python verify_build.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python verify_own_alliance.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python verify_own_alliance_ui.py
 
       - name: Build executable

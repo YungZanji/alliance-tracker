@@ -9,6 +9,14 @@ with tempfile.TemporaryDirectory() as tmp:
     os.environ["LOCALAPPDATA"]=tmp
     from app_own_alliance_v186 import App
     import customtkinter as ctk
+    import tkinter
+    import traceback
+    import sys
+    def fail_callback(exc,val,tb):
+        traceback.print_exception(exc,val,tb,file=sys.__stderr__)
+        sys.__stderr__.flush()
+        os._exit(1)
+    tkinter.Tk.report_callback_exception=staticmethod(fail_callback)
     app=App()
     try:
         app.capture.attach=lambda *a,**k: (_ for _ in ()).throw(AssertionError("UI test must not attach"))

@@ -3,13 +3,14 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+TEST_NAME="".join(chr(c) for c in [0x73A9,0x5BB6,0x2728])
 from own_alliance import ALLIANCE_ID, roster_members, usable_profile, observation, with_history, write_exports, build_message_plan, import_mining_jsonl
 
 class OwnAllianceTests(unittest.TestCase):
     def setUp(self):
-        self.roster={"allianceId":ALLIANCE_ID,"list":[{"uid":"10000000000000001","name":"玩家✨","power":100,"rank":3},{"uid":"2","name":"Second","power":80}]}
+        self.roster={"allianceId":ALLIANCE_ID,"list":[{"uid":"10000000000000001","name":TEST_NAME,"power":100,"rank":3},{"uid":"2","name":"Second","power":80}]}
         self.members=roster_members(self.roster,ALLIANCE_ID)
-        self.profiles={"10000000000000001":{"status":"found","profile":{"uid":"10000000000000001","name":"玩家✨","power":120,"migratePower":10,"sciencePower":0}},"2":{"status":"no_response"}}
+        self.profiles={"10000000000000001":{"status":"found","profile":{"uid":"10000000000000001","name":TEST_NAME,"power":120,"migratePower":10,"sciencePower":0}},"2":{"status":"no_response"}}
     def snap(self,at="2026-11-29T20:00:00Z"):
         return observation(ALLIANCE_ID,at,self.members,self.profiles)
     def test_identity(self):
@@ -35,15 +36,15 @@ class OwnAllianceTests(unittest.TestCase):
     def test_exports_and_drafts(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder=Path(tmp);write_exports(folder,self.snap(),self.profiles,self.roster)
-            data=json.loads((folder/"activation-recipients.json").read_text())
+            data=json.loads((folder/"activation-recipients.json").read_text(encoding="utf-8"))
             self.assertEqual(data["recipients"][0]["uid"],"10000000000000001")
-            self.assertEqual(data["recipients"][0]["name"],"玩家✨")
+            self.assertEqual(data["recipients"][0]["name"],TEST_NAME)
             with self.assertRaises(ValueError):build_message_plan(self.snap(),{},"Hi {name} {activation_link}")
             links={r["uid"]:"https://36c.state261.app/activate?token=test-only-"+r["uid"] for r in self.members}
             plan=build_message_plan(self.snap(),links,"Hi {name}\n{activation_link}")
             self.assertEqual(plan["version"],1)
             self.assertEqual(set(plan["messages"][0]),{"uid","body"})
-            self.assertIn("玩家✨",plan["messages"][0]["body"])
+            self.assertIn(TEST_NAME,plan["messages"][0]["body"])
     def test_import_exact_alliance(self):
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp)/"test.jsonl"
