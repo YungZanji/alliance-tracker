@@ -30,6 +30,7 @@ export default {
       const token = body?.uploadToken || request.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
       if (token !== env.UPLOAD_TOKEN_36C) return Response.json({ ok: false, error: 'Invalid upload token.' }, { status: 401 });
       const snapshots = body?.snapshots;
+      const terminalSnapshots = Array.isArray(snapshots) ? structuredClone(snapshots) : [];
       const rows = Array.isArray(snapshots) ? snapshots.flatMap(s => s?.context?.rankTypeLabel === 'weekly_own_alliance' && Array.isArray(s.rows) ? s.rows : []) : [];
       if (!rows.length || !snapshots.every(s => DUEL_DATASETS.has(s?.dataset)) ||
           !rows.every(r => r?.allianceId === ALLIANCE_ID && r.allianceAbbr === '36C' && Number(r.serverId) === 261)) {
@@ -52,7 +53,7 @@ export default {
       const response=await portal.fetch(new Request(request.url, { method: 'POST', headers, body: JSON.stringify(body) }), { ...env, UPLOAD_TOKEN: env.UPLOAD_TOKEN_36C }, ctx);
       if(!response.ok)return response;
       const result=await response.json();
-      try { result.terminalReconciliation=await reconcileTerminal(body.snapshots,env); }
+      try { result.terminalReconciliation=await reconcileTerminal(terminalSnapshots,env); }
       catch { return Response.json({ok:false,error:'Scores uploaded, but final day reconciliation failed. Retrying is safe.'},{status:500}); }
       const outputHeaders=new Headers(response.headers);outputHeaders.delete('content-length');
       return Response.json(result,{status:response.status,headers:outputHeaders});
