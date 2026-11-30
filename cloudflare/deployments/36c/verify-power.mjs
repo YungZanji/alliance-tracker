@@ -30,6 +30,11 @@ if(process.argv[2]){
  const payload=JSON.parse(readFileSync(process.argv[2],'utf8'));
  user={publicId:'p1',isAdmin:true};
  assert.equal((await call('/api/admin/power',payload)).status,200);
+ const baseline=payload.scans[0];
+ const latest=payload.scans.at(-1);
+ const pinned=latest.rows.find(r=>r.baselineAt===baseline.date);
+ assert.equal((await call('/api/admin/power',{scans:[{date:'2026-11-20T00:00:00Z',rows:[row(pinned.uid,1,1)]}]})).status,200);
+ assert.equal(pairs(db.prepare('SELECT * FROM power_scans ORDER BY captured_at DESC').all().results).get(pinned.uid)[1].date,baseline.date);
  const history=pairs(db.prepare('SELECT * FROM power_scans ORDER BY captured_at DESC').all().results);
  assert.equal(payload.roster.filter(r=>r.status==='member'&&history.get(r.uid)?.length===2).length,99);
  for(const r of payload.roster.filter(r=>r.status==='member')){

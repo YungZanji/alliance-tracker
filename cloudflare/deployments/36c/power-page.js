@@ -20,7 +20,7 @@ export async function renderPower(main){
  function draw(growth){
   for(const b of panel.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String((b.dataset.view==='growth')===growth));
   const [current,previous]=data.own;
-  panel.querySelector('[data-dates]').textContent=growth?range(previous?.date,current?.date):data.dates.length?'Latest scan comparison: '+range(data.dates[1],data.dates[0])+'. Earlier baselines are shown per player.':'No scans uploaded yet.';
+  panel.querySelector('[data-dates]').textContent=growth?range(previous?.date,current?.date):data.pinned?'Comparison dates are shown per player.':data.dates.length?'Latest scan comparison: '+range(data.dates[1],data.dates[0])+'. Earlier baselines are shown per player.':'No scans uploaded yet.';
   if(growth){
    table.innerHTML=current?'<section class="power-growth"><h2>'+esc(data.ownName)+'</h2><div class="power-grid">'+Object.entries(metrics).map(([key,label])=>{
     const now=current.metrics[key], before=previous?.metrics[key];
