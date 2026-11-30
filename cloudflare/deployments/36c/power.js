@@ -5,23 +5,11 @@ export const metricKeys=['power','playerMaxPower','buildingPower','sciencePower'
 const localDay=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Vancouver',year:'numeric',month:'2-digit',day:'2-digit'});
 export function pairs(scans) {
  const result=new Map();
- const byDate=new Map();
  for (const s of scans) {
-  const day=localDay.format(new Date(s.captured_at));
-  const entries=new Map();
-  byDate.set(s.captured_at,entries);
   for(const row of JSON.parse(s.rows_json)){
-   entries.set(row.uid,{...row,day,date:s.captured_at});
    const list=result.get(row.uid)||[];
-   if(list.length<2&&!list.some(x=>x.day===day))list.push({...row,day,date:s.captured_at});
+   if(list.length<2)list.push({...row,date:s.captured_at});
    result.set(row.uid,list);
-  }
- }
- for(const [uid,list] of result){
-  const latest=list[0];
-  if(latest.baselineAt){
-   const baseline=byDate.get(latest.baselineAt)?.get(uid);
-   result.set(uid,baseline?[latest,baseline]:[latest]);
   }
  }
  return result;
@@ -39,7 +27,7 @@ export async function power(request,env,ctx,portal) {
   const approved=roster.filter(r=>r.status==='member');
   const rows=approved.map(r=>{
    const [current,previous]=history.get(r.uid)||[];
-   return {name:r.name,power:current?.power??null,from:previous?.date??null,to:current?.date??null,
+   return {name:current?.name??r.name,power:current?.power??null,from:previous?.date??null,to:current?.date??null,
     change:current&&previous?current.power-previous.power:null};
   }).sort((a,b)=>(b.power??-1)-(a.power??-1)||a.name.localeCompare(b.name));
   rows.forEach((r,i)=>{r.rank=r.power===null?null:i&&r.power===rows[i-1].power?rows[i-1].rank:i+1;r.tier=r.power===null?null:tier(r.power);});
@@ -47,12 +35,11 @@ export async function power(request,env,ctx,portal) {
   const member=approved.find(r=>r.uid===identity?.uid);
   const point=(date,r)=>({date,metrics:{...(r.metrics||{}),migratePower:r.power}});
   const own=member?(history.get(member.uid)||[]).map(r=>point(r.date,r)):[];
-  const trend=member&&!admin?scans.slice().reverse().flatMap(s=>{
-   const r=JSON.parse(s.rows_json).find(r=>r.uid===member.uid);
-   return r?[point(s.captured_at,r)]:[];
-  }):[];
+  const trend=member&&!admin?(await env.DB.prepare(
+   "SELECT s.captured_at AS date, j.value AS reading FROM power_scans s, json_each(s.rows_json) j WHERE json_extract(j.value, '$.uid')=? ORDER BY s.captured_at"
+  ).bind(member.uid).all()).results.map(r=>point(r.date,JSON.parse(r.reading))):[];
   const tracking=await env.DB.prepare('SELECT MIN(captured_at) AS started FROM power_scans').first();
-  return json({rows,own,trend,trackingSince:tracking?.started??null,pinned:approved.some(r=>history.get(r.uid)?.[0]?.baselineAt),ownName:member?.name??null,dates:[...new Map(scans.map(s=>[localDay.format(new Date(s.captured_at)),s.captured_at])).keys()].slice(0,2),...(admin?{roster}:{})});
+  return json({rows,own,trend,trackingSince:tracking?.started??null,ownName:member?(history.get(member.uid)?.[0]?.name??member.name):null,dates:[...new Map(scans.map(s=>[localDay.format(new Date(s.captured_at)),s.captured_at])).keys()].slice(0,2),...(admin?{roster}:{})});
  }
  if(!admin||request.method!=='POST'||request.headers.get('origin')!==new URL(request.url).origin)return json({error:'Request not allowed.'},403);
  let body;
@@ -66,7 +53,7 @@ export async function power(request,env,ctx,portal) {
   if(!Array.isArray(body.scans)||body.scans.length>12)return json({error:'Invalid scans.'},422);
   for(const s of body.scans){
    if(typeof s?.date!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(s.date)||!Number.isFinite(Date.parse(s.date))||!Array.isArray(s.rows)||!s.rows.length||s.rows.length>150||s.rows.some(r=>!uid(r?.uid)||!Number.isSafeInteger(r.power)||r.power<0)||new Set(s.rows.map(r=>r.uid)).size!==s.rows.length)return json({error:'Invalid scan date or player rows.'},422);
-   jobs.push(env.DB.prepare('INSERT INTO power_scans VALUES(?,?) ON CONFLICT(captured_at) DO UPDATE SET rows_json=excluded.rows_json').bind(new Date(s.date).toISOString(),JSON.stringify(s.rows.map(({uid,power,metrics,baselineAt})=>({uid,power,...(typeof baselineAt==='string'&&Number.isFinite(Date.parse(baselineAt))&&Date.parse(baselineAt)<Date.parse(s.date)?{baselineAt:new Date(baselineAt).toISOString()}:{}),metrics:Object.fromEntries(metricKeys.filter(k=>Number.isSafeInteger(metrics?.[k])&&metrics[k]>=0).map(k=>[k,metrics[k]]))})))));
+   jobs.push(env.DB.prepare('INSERT INTO power_scans VALUES(?,?) ON CONFLICT(captured_at) DO UPDATE SET rows_json=excluded.rows_json').bind(new Date(s.date).toISOString(),JSON.stringify(s.rows.map(({uid,power,metrics,name:scanName})=>({uid,power,...(name(scanName)?{name:scanName.trim()}:{}),metrics:Object.fromEntries(metricKeys.filter(k=>Number.isSafeInteger(metrics?.[k])&&metrics[k]>=0).map(k=>[k,metrics[k]]))})))));
   }
  }
  if(!jobs.length)return json({error:'Nothing to save.'},422);

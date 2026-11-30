@@ -89,16 +89,18 @@ appText = appText.replace("if (route === 'duel') return renderDuelPage();", "if 
 appText = appText.replace('Alliance Duel today, with State Ruler, Glory War and the combined seasonal participation leaderboard built into the same identity system.', 'Alliance Duel scores, the Duel League opponent path, and the Canyon Clash battle plan in one place.');
 appText = appText.replace("Track Alliance Duel performance now, add State Ruler and Glory War as their game responses are confirmed, and keep a stable player identity through every name change.", "Track Alliance Duel scores, explore the Duel League opponent path, and prepare for Canyon Clash.");
 appText = appText.replace(/(\$\{featureCard\('duel',.*\)\})/, "$1\n        ${featureCard('power', 'duel', 'Power Rankings', 'Player growth', 'Compare your stats across scans.', 'Power', 'amber')}\n        ${featureCard('duel-league', 'duel', 'Duel League', 'Road to the Final', 'See the alliances on our path to the final.', 'League', 'amber')}\n        ${featureCard('canyon', 'ruler', 'Canyon Clash', 'Battle plan', 'Team positions and rotations for every phase.', 'Plan', 'amber')}");
-appText = "import { renderLifetimeLeaderboard } from './lifetime-leaderboard.js';\n" + appText;
+appText = "import { renderLifetimeLeaderboard } from './lifetime-leaderboard.js?v=2';\n" + appText;
 appText = appText.replace("if (route === 'leaderboards') return renderParticipation();", "if (route === 'leaderboards') return renderLifetimeLeaderboard(document.getElementById('main'));");
 appText = appText.replace("state.participation = await api('/api/participation')", "state.participation = await api('/api/duel/lifetime-contribution')");
 appText = appText.replace("'Combined participation'", "'Lifetime Duel points'");
-appText = "import { renderPower } from './power-page.js?v=4';\n" + appText;
+appText = "import { renderPower } from './power-page.js?v=5';\nimport { mountPowerAdmin } from './power-admin.js';\n" + appText;
 appText = appText.replace("${navButton('duel-league', 'Duel League')}", "${navButton('power', 'Power')} ${navButton('duel-league', 'Duel League')}");
 appText = appText.replace("const allowed = ['duel-league',", "const allowed = ['power', 'duel-league',");
 appText = appText.replace("if (route === 'duel-league')", "if (route === 'power') return renderPower(document.getElementById('main'));\n  if (route === 'duel-league')");
 fs.copyFileSync(path.join(root,'deployments/36c/power.js'),path.join(out,'power.js'));
+fs.copyFileSync(path.join(root,'deployments/36c/power-admin.js'),path.join(out,'public/power-admin.js'));
 fs.copyFileSync(path.join(root,'deployments/36c/power-page.js'),path.join(out,'public/power-page.js'));
+appText = appText.replace("document.getElementById('weights-form').addEventListener('submit', saveWeights);", "document.getElementById('weights-form').addEventListener('submit', saveWeights);\n    void mountPowerAdmin(document.getElementById('main'));");
 fs.writeFileSync(appPath,appText);
 fs.copyFileSync(path.join(root,'deployments/36c/lifetime-contribution.js'),path.join(out,'lifetime-contribution.js'));
 fs.copyFileSync(path.join(root,'deployments/36c/lifetime-leaderboard.js'),path.join(out,'public/lifetime-leaderboard.js'));
@@ -125,7 +127,7 @@ fs.writeFileSync(portalPath, portal);
 const htmlPath = path.join(out, 'public/index.html');
 let html = fs.readFileSync(htmlPath, 'utf8')
   .replace('href="/favicon.svg"', 'href="/brand/alliance-36c-icon.svg"')
-  .replace('</head>', '<link rel="stylesheet" href="/brand/theme.css?v=5">\n</head>');
+  .replace('</head>', '<link rel="stylesheet" href="/brand/theme.css?v=6">\n</head>');
 fs.writeFileSync(htmlPath, html);
 
 fs.cpSync(path.join(root, 'deployments/36c/migrations'), path.join(out, 'migrations'), { recursive: true });

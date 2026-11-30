@@ -200,3 +200,14 @@ html[data-theme="dark"] .power-tier.intermediate{--tier:#9aceff}
  .power-rankings td.power-tier-cell{grid-column:2;grid-row:1;justify-self:end;align-self:center;width:fit-content;min-height:0;z-index:1;padding:0 8px;border:0;background:transparent}
  .power-rankings td.power-tier-cell::before{content:none}
 }
+
+.power-loading{padding:clamp(24px,6vw,48px) 16px}
+.power-chart-reading{padding:10px 12px;background:var(--card-2);border:1px solid var(--line);border-radius:10px;font-variant-numeric:tabular-nums}
+.power-dialog .power-point{cursor:pointer;outline:none}
+.power-dialog .power-point-hit{fill:transparent}
+.power-dialog .power-point:focus-visible circle:last-child,.power-dialog .power-point[aria-pressed=true] circle:last-child{stroke:var(--ink);stroke-width:2.5}
+@media(max-width:760px){
+ .lifetime-contribution-table td::before{white-space:normal;overflow-wrap:anywhere}
+ .power-dialog{padding:14px}
+ .power-grid strong{font-size:clamp(.92rem,3.5vw,1.4rem)}
+}

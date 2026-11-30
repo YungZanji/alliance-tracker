@@ -31,12 +31,15 @@ export function trendChart(points,key){
  const xy=series.map((p,i)=>[start===end?202:60+284*(Date.parse(p.date)-start)/(end-start),min===max?78:142-128*(values[i]-min)/(max-min)]);
  const ticks=min===max?[[78,min]]:[[14,max],[78,(min+max)/2],[142,min]];
  const dates=series.length===1?[0]:series.length===2?[0,1]:[0,Math.floor((series.length-1)/2),series.length-1];
- return '<svg viewBox="0 0 370 174" role="img" aria-label="'+metrics[key]+' over '+series.length+' weekly scans">'+
+ return '<svg viewBox="0 0 370 174" role="group" aria-label="'+metrics[key]+' over '+series.length+' weekly scans">'+
   ticks.map(([y,v])=>'<path class="power-chart-grid" d="M60 '+y+'H344"/><text x="54" y="'+(y+4)+'" text-anchor="end">'+compact.format(v)+'</text>').join('')+
   '<path class="power-chart-grid" d="M60 14V142H344"/>'+
   '<polyline class="power-chart-line" points="'+xy.map(p=>p.join(',')).join(' ')+'"/>'+
-  xy.map(([x,y],i)=>'<circle cx="'+x+'" cy="'+y+'" r="4"><title>'+date(series[i].date)+': '+num(values[i])+'</title></circle>').join('')+
-  dates.map(i=>'<text x="'+xy[i][0]+'" y="163" text-anchor="'+(dates.length===1?'middle':i===0?'start':i===series.length-1?'end':'middle')+'">'+shortDay.format(new Date(series[i].date))+'</text>').join('')+'</svg>'+
+  xy.map(([x,y],i)=>{
+   const detail=date(series[i].date)+': '+num(values[i])+' · '+(i?delta(values[i]-values[i-1])+' since previous point':'First reading');
+   return '<g class="power-point" role="button" tabindex="0" data-reading="'+esc(detail)+'" aria-label="'+esc(detail)+'" aria-pressed="false"><circle class="power-point-hit" cx="'+x+'" cy="'+y+'" r="11"/><circle cx="'+x+'" cy="'+y+'" r="4"><title>'+esc(detail)+'</title></circle></g>';
+  }).join('')+
+  dates.map(i=>'<text x="'+xy[i][0]+'" y="163" text-anchor="'+(dates.length===1?'middle':i===0?'start':i===series.length-1?'end':'middle')+'">'+shortDay.format(new Date(series[i].date))+'</text>').join('')+'</svg><p class="power-chart-reading" data-reading-output role="status">Select a point to see its value and change.</p>'+
   '<p class="muted">'+range(series.length>1?series[0].date:null,series.at(-1).date)+' · '+series.length+(series.length===1?' weekly scan':' weekly scans')+'</p>'+
   '<details><summary>Scan values</summary><ul>'+series.map((p,i)=>'<li>'+date(p.date)+': <strong>'+num(values[i])+'</strong></li>').join('')+'</ul></details>';
 }
@@ -45,7 +48,7 @@ async function api(path,body){
  const data=await r.json();if(!r.ok)throw Error(data.error||'Unable to load Power.');return data;
 }
 export async function renderPower(main){
- main.innerHTML='<section class="page-head"><div><h1>Power Rankings</h1><p>Migration power and recent growth</p></div></section><section class="panel section" data-power>Loading…</section>';
+ main.innerHTML='<section class="page-head"><div><h1>Power Rankings</h1><p>Migration power and recent growth</p></div></section><section class="panel section" data-power><div class="empty power-loading" role="status">Loading power rankings…</div></section>';
  const panel=main.querySelector('[data-power]');
  try{
  const data=await api('/api/power');
@@ -67,19 +70,19 @@ export async function renderPower(main){
     const key=card.dataset.stat;
     dialog.querySelector('h3').textContent=metrics[key]+' trend';
     dialog.querySelector('[data-chart]').innerHTML=trendChart(data.trend?.length?data.trend:[...data.own].reverse(),key);
+    const output=dialog.querySelector('[data-reading-output]');
+    const dots=[...dialog.querySelectorAll('[data-reading]')];
+    for(const dot of dots){
+     const select=()=>{output.textContent=dot.dataset.reading;for(const d of dots)d.setAttribute('aria-pressed',String(d===dot));};
+     dot.addEventListener('click',select);
+     dot.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select();}});
+    }
     dialog.showModal();
    };
    return;
   }
-  table.innerHTML=data.rows.length?'<table class="responsive-table power-rankings"><thead><tr><th>Rank</th><th>Player</th><th>Tier</th><th class="numeric">Migration Power</th><th class="numeric">Change</th></tr></thead><tbody>'+data.rows.map(r=>'<tr><td data-label="Rank" class="rank-cell">'+ (r.rank==null?"—":"#"+num(r.rank)) +'</td><td data-label="Player" class="player-cell"><div class="power-player"><strong>'+esc(r.name)+'</strong></div></td><td class="power-tier-cell">'+(r.tier?'<span class="duel-result-badge power-tier '+r.tier.toLowerCase()+'">'+r.tier+'</span>':'—')+'</td><td data-label="Migration Power" class="numeric">'+num(r.power)+'</td><td data-label="Change" class="numeric">'+ (r.change>0?'<span class="power-rank-up">'+delta(r.change)+'</span>':delta(r.change)) +'</td></tr>').join('')+'</tbody></table>':'<p class="power-range">No approved players yet.</p>';
+  table.innerHTML=data.rows.length?'<table class="responsive-table power-rankings"><thead><tr><th>Rank</th><th>Player</th><th>Tier</th><th class="numeric">Migration Power</th><th class="numeric">Latest Change</th></tr></thead><tbody>'+data.rows.map(r=>'<tr><td data-label="Rank" class="rank-cell">'+ (r.rank==null?"—":"#"+num(r.rank)) +'</td><td data-label="Player" class="player-cell"><div class="power-player"><strong>'+esc(r.name)+'</strong></div></td><td class="power-tier-cell">'+(r.tier?'<span class="duel-result-badge power-tier '+r.tier.toLowerCase()+'">'+r.tier+'</span>':'—')+'</td><td data-label="Migration Power" class="numeric">'+num(r.power)+'</td><td data-label="Latest Change" class="numeric">'+ (r.change>0?'<span class="power-rank-up">'+delta(r.change)+'</span>':delta(r.change)) +'</td></tr>').join('')+'</tbody></table>':'<p class="power-range">No approved players yet.</p>';
  }
  draw(false);for(const b of panel.querySelectorAll('[data-view]'))b.onclick=()=>draw(b.dataset.view==='growth');
- const me=await api('/api/auth/me');if(!me.user?.isAdmin||!panel.isConnected)return;
- const admin=document.createElement('section');admin.className='card section power-admin';panel.after(admin);
- admin.innerHTML='<details><summary class="panel-title">Manage roster and upload power</summary><p>Upload a reviewed roster and scans, or a local alliance-power.json snapshot. Imports do not grant sign-in access.</p><input class="input" type="file" accept=".json" aria-label="Power import file"><button class="btn btn-primary" type="button" data-upload>Upload</button><p role="status"></p><div class="power-roster" data-roster></div></details>';
- const status=admin.querySelector('[role=status]');
- const refresh=async()=>{const {roster}=await api('/api/admin/power');const dest=admin.querySelector('[data-roster]');dest.replaceChildren();for(const r of roster){const row=document.createElement('p'),label=document.createElement('label'),select=document.createElement('select');select.className='select';label.textContent=r.name+' ';for(const k of ['member','farm','removed','pending'])select.add(new Option(k,k,false,r.status===k));label.append(select);row.append(label);const save=document.createElement('button');save.className='btn btn-secondary';save.textContent='Save';save.onclick=async()=>{save.disabled=true;try{await api('/api/admin/power',{roster:[{...r,status:select.value}]});status.textContent='Roster saved. Reload to update rankings.';}catch(e){status.textContent=e.message;}finally{save.disabled=false;}};row.append(save);dest.append(row);}};
- admin.querySelector('[data-upload]').onclick=async e=>{e.target.disabled=true;try{const file=admin.querySelector('input').files[0];if(!file||file.size>2000000)throw Error('Choose a JSON file under 2 MB.');let body=JSON.parse(await file.text());if(body.dataset==='own_alliance_power'){if(body.configuredAllianceId!=='0beb659cf5274a96952d91401ae41698')throw Error('Select a 36C snapshot.');const approved=new Set((await api('/api/admin/power')).roster.filter(r=>r.status==='member').map(r=>r.uid));body={scans:[{date:new Date(body.capturedAt).toISOString(),rows:body.members.filter(r=>approved.has(r.uid)&&!r.membershipMismatch&&Number.isSafeInteger(r.metrics?.migratePower)).map(r=>({uid:r.uid,power:r.metrics.migratePower,metrics:r.metrics}))}]};}await api('/api/admin/power',body);status.textContent='Saved. Reload to update rankings.';await refresh();}catch(e){status.textContent=e.message;}finally{e.target.disabled=false;}};
- await refresh();
- }catch(e){if(panel.isConnected)panel.textContent=e.message;}
+ }catch(e){if(panel.isConnected)panel.innerHTML='<div class="empty" role="alert">'+esc(e.message)+'</div>';}
 }
