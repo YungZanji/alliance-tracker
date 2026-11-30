@@ -3,6 +3,10 @@ const num=n=>n==null?'—':n.toLocaleString('en-CA');
 const metrics={migratePower:'Migration power',power:'Total power',playerMaxPower:'Max power',armyKill:'Kills',buildingPower:'Building power',sciencePower:'Science power',armyPower:'Army power',heroPower:'Hero power',tankPower:'Tank power'};
 const date=d=>d?new Date(d.length===10?d+'T20:00:00Z':d).toLocaleDateString('en-CA',{timeZone:'America/Vancouver',dateStyle:'medium'}):'';
 const delta=n=>n==null?'—':(n>0?'+':'')+num(n);
+const growthBadge=n=>{
+ const [tone,icon,label]=n==null?['neutral','—','No comparison']:n>0?['up','↑','Increase']:n<0?['down','↓','Decrease']:['neutral','→','No change'];
+ return '<span class="power-change '+tone+'" aria-label="'+label+(n==null?'':': '+delta(n))+'"><span aria-hidden="true">'+icon+'</span> '+(n==null?label:delta(n))+'</span>';
+};
 const range=(a,b)=>a&&b?date(a)+' → '+date(b):b?'Only '+date(b):'No scan';
 async function api(path,body){
  const r=await fetch(path,body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});
@@ -24,11 +28,11 @@ export async function renderPower(main){
   if(growth){
    table.innerHTML=current?'<section class="power-growth"><h2>'+esc(data.ownName)+'</h2><div class="power-grid">'+Object.entries(metrics).map(([key,label])=>{
     const now=current.metrics[key], before=previous?.metrics[key];
-    return '<article class="card"><div class="metric-label">'+label+'</div><strong>'+num(now)+'</strong><div class="muted">Previous: '+num(before)+'</div><div>Change: '+delta(now==null||before==null?null:now-before)+'</div></article>';
+    return '<article class="card"><div class="metric-label">'+label+'</div><strong>'+num(now)+'</strong>'+growthBadge(now==null||before==null?null:now-before)+'</article>';
    }).join('')+'</div></section>':'<p class="power-range">No power history is linked to your player account.</p>';
    return;
   }
-  table.innerHTML=data.rows.length?'<table class="responsive-table"><thead><tr><th>Rank</th><th>Player</th><th>Tier</th><th class="numeric">Migration Power</th><th class="numeric">Change</th><th>Scan Dates</th></tr></thead><tbody>'+data.rows.map(r=>'<tr><td data-label="Rank" class="rank-cell">'+num(r.rank)+'</td><td data-label="Player" class="player-cell"><strong>'+esc(r.name)+'</strong></td><td data-label="Tier">'+(r.tier?'<span class="duel-result-badge power-tier '+r.tier.toLowerCase()+'">'+r.tier+'</span>':'—')+'</td><td data-label="Migration Power" class="numeric">'+num(r.power)+'</td><td data-label="Change" class="numeric">'+delta(r.change)+'</td><td data-label="Scan Dates" class="muted">'+range(r.from,r.to)+'</td></tr>').join('')+'</tbody></table>':'<p class="power-range">No approved players yet.</p>';
+  table.innerHTML=data.rows.length?'<table class="responsive-table power-rankings"><thead><tr><th>Rank</th><th>Player</th><th class="numeric">Migration Power</th><th class="numeric">Change</th><th>Scan Dates</th></tr></thead><tbody>'+data.rows.map(r=>'<tr><td data-label="Rank" class="rank-cell">'+ (r.rank==null?"—":"#"+num(r.rank)) +'</td><td data-label="Player" class="player-cell"><div class="power-player"><strong>'+esc(r.name)+'</strong>'+(r.tier?'<span class="duel-result-badge power-tier '+r.tier.toLowerCase()+'">'+r.tier+'</span>':'')+'</div></td><td data-label="Migration Power" class="numeric">'+num(r.power)+'</td><td data-label="Change" class="numeric">'+delta(r.change)+'</td><td data-label="Scan Dates" class="muted">'+range(r.from,r.to)+'</td></tr>').join('')+'</tbody></table>':'<p class="power-range">No approved players yet.</p>';
  }
  draw(false);for(const b of panel.querySelectorAll('[data-view]'))b.onclick=()=>draw(b.dataset.view==='growth');
  const me=await api('/api/auth/me');if(!me.user?.isAdmin||!panel.isConnected)return;

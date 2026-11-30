@@ -157,3 +157,21 @@ html[data-theme="dark"] { --green:#8fca9d;--green-soft:#1c3022;--red:#f29896;--r
 html[data-theme="dark"] .power-tier.elite{--tier:#efca75}
 html[data-theme="dark"] .power-tier.advanced{--tier:#d4afff}
 html[data-theme="dark"] .power-tier.intermediate{--tier:#9aceff}
+
+.power-tabs.panel-head{column-gap:8px}
+.power-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:10px}
+.power-grid .card{min-width:0;padding:clamp(10px,2.4vw,18px)}
+.power-grid strong{font-variant-numeric:tabular-nums;font-size:clamp(1rem,2.6vw,1.4rem);overflow-wrap:anywhere}
+.power-change{display:inline-flex;align-items:center;gap:.3em;width:fit-content;max-width:100%;margin-top:4px;padding:4px 8px;border-radius:999px;font-size:.85rem;font-weight:800;font-variant-numeric:tabular-nums;color:var(--muted);background:var(--card-2)}
+.power-change.up{color:var(--green);background:var(--green-soft)}
+.power-change.down{color:var(--red);background:var(--red-soft)}
+.power-player{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;min-width:0;overflow-wrap:anywhere}
+.power-player .power-tier{flex:none;width:fit-content;white-space:nowrap}
+@media(max-width:760px){
+ .power-rankings tbody tr{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .power-rankings td.rank-cell{grid-column:1/-1;grid-row:1;width:fit-content;min-height:0;align-self:center;z-index:1;padding:0 8px;border:0;background:transparent}
+ .power-rankings td.player-cell{grid-column:1/-1;grid-row:1;min-width:0;padding-inline:3rem 10px}
+ .power-rankings td.rank-cell::before,.power-rankings td.player-cell::before{content:none}
+ .power-rankings td[data-label="Scan Dates"]{grid-column:1/-1;min-height:0}
+ .power-rankings td{overflow-wrap:anywhere}
+}
