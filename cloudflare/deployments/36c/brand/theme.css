@@ -211,3 +211,12 @@ html[data-theme="dark"] .power-tier.intermediate{--tier:#9aceff}
  .power-dialog{padding:14px}
  .power-grid strong{font-size:clamp(.92rem,3.5vw,1.4rem)}
 }
+
+.power-tabs .power-jump{margin-inline-start:auto}
+.power-tabs .power-jump[hidden]{display:none}
+.power-rankings .power-rank-target{outline:2px solid var(--blue);outline-offset:-2px}
+.power-rankings .power-rank-target td{background:var(--blue-soft)}
+@media(max-width:760px){
+ .power-rankings .power-rank-target td.rank-cell,
+ .power-rankings .power-rank-target td.power-tier-cell{background:transparent}
+}

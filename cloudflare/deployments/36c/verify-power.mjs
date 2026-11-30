@@ -25,6 +25,8 @@ assert.equal((await call('/api/admin/power')).status,403);
 const data=await (await call('/api/power')).json();
 assert.equal(data.roster,undefined);
 assert.equal(data.ownName,"New name");
+assert.deepEqual(data.rows.filter(r=>r.isMine).map(r=>r.name),["New name"]);
+assert.ok(data.rows.every(r=>!("uid" in r)));
 assert.match(trendChart(data.trend,"armyKill"),/\+10 since previous point/);
 assert.deepEqual(data.rows.map(x=>[x.name,x.change,x.from.slice(0,10)]),[['Two',200,'2026-11-12'],['New name',100,'2026-11-07']]);
 assert.deepEqual(data.own.map(x=>x.metrics.armyKill),[20,10]);

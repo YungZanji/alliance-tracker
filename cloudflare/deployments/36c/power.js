@@ -25,13 +25,13 @@ export async function power(request,env,ctx,portal) {
   const scans=(await env.DB.prepare('SELECT * FROM power_scans ORDER BY captured_at DESC LIMIT 24').all()).results;
   const history=pairs(scans);
   const approved=roster.filter(r=>r.status==='member');
+  const identity=user.publicId?await env.DB.prepare('SELECT uid FROM players WHERE public_id=?').bind(user.publicId).first():null;
   const rows=approved.map(r=>{
    const [current,previous]=history.get(r.uid)||[];
-   return {name:current?.name??r.name,power:current?.power??null,from:previous?.date??null,to:current?.date??null,
+   return {name:current?.name??r.name,isMine:r.uid===identity?.uid,power:current?.power??null,from:previous?.date??null,to:current?.date??null,
     change:current&&previous?current.power-previous.power:null};
   }).sort((a,b)=>(b.power??-1)-(a.power??-1)||a.name.localeCompare(b.name));
   rows.forEach((r,i)=>{r.rank=r.power===null?null:i&&r.power===rows[i-1].power?rows[i-1].rank:i+1;r.tier=r.power===null?null:tier(r.power);});
-  const identity=user.publicId?await env.DB.prepare('SELECT uid FROM players WHERE public_id=?').bind(user.publicId).first():null;
   const member=approved.find(r=>r.uid===identity?.uid);
   const point=(date,r)=>({date,metrics:{...(r.metrics||{}),migratePower:r.power}});
   const own=member?(history.get(member.uid)||[]).map(r=>point(r.date,r)):[];

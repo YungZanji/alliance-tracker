@@ -54,9 +54,12 @@ export async function renderPower(main){
  const data=await api('/api/power');
  if(!panel.isConnected)return;
  panel.classList.add('power-panel');
- panel.innerHTML='<div class="panel-head power-tabs" role="group" aria-label="Power view"><button class="btn btn-secondary" type="button" data-view="rank"><span aria-hidden="true">≡</span> Rankings</button><button class="btn btn-secondary" type="button" data-view="growth"><span aria-hidden="true">↗</span> Growth</button></div><p class="muted power-range" data-dates></p><div class="table-wrap" data-table></div>';
+ panel.innerHTML='<div class="panel-head power-tabs" role="group" aria-label="Power view"><button class="btn btn-secondary" type="button" data-view="rank"><span aria-hidden="true">≡</span> Rankings</button><button class="btn btn-secondary" type="button" data-view="growth"><span aria-hidden="true">↗</span> Growth</button><button class="btn btn-secondary power-jump" type="button" data-jump hidden>Jump to My Rank</button></div><p class="muted power-range" data-dates></p><div class="table-wrap" data-table></div>';
  const table=panel.querySelector('[data-table]');
+ const jump=panel.querySelector('[data-jump]');
+ const hasRank=data.rows.some(r=>r.isMine&&r.rank!=null);
  function draw(growth){
+  jump.hidden=growth||!hasRank;
   for(const b of panel.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String((b.dataset.view==='growth')===growth));
   const [current,previous]=data.own;
   panel.querySelector('[data-dates]').textContent=growth?range(previous?.date,current?.date):data.trackingSince?'Tracking growth since '+date(data.trackingSince):'No scans uploaded yet.';
@@ -81,8 +84,15 @@ export async function renderPower(main){
    };
    return;
   }
-  table.innerHTML=data.rows.length?'<table class="responsive-table power-rankings"><thead><tr><th>Rank</th><th>Player</th><th>Tier</th><th class="numeric">Migration Power</th><th class="numeric">Latest Change</th></tr></thead><tbody>'+data.rows.map(r=>'<tr><td data-label="Rank" class="rank-cell">'+ (r.rank==null?"—":"#"+num(r.rank)) +'</td><td data-label="Player" class="player-cell"><div class="power-player"><strong>'+esc(r.name)+'</strong></div></td><td class="power-tier-cell">'+(r.tier?'<span class="duel-result-badge power-tier '+r.tier.toLowerCase()+'">'+r.tier+'</span>':'—')+'</td><td data-label="Migration Power" class="numeric">'+num(r.power)+'</td><td data-label="Latest Change" class="numeric">'+ (r.change>0?'<span class="power-rank-up">'+delta(r.change)+'</span>':delta(r.change)) +'</td></tr>').join('')+'</tbody></table>':'<p class="power-range">No approved players yet.</p>';
+  table.innerHTML=data.rows.length?'<table class="responsive-table power-rankings"><thead><tr><th>Rank</th><th>Player</th><th>Tier</th><th class="numeric">Migration Power</th><th class="numeric">Latest Change</th></tr></thead><tbody>'+data.rows.map(r=>'<tr'+(r.isMine&&r.rank!=null?' data-own-rank tabindex="-1"':'')+'><td data-label="Rank" class="rank-cell">'+ (r.rank==null?"—":"#"+num(r.rank)) +'</td><td data-label="Player" class="player-cell"><div class="power-player"><strong>'+esc(r.name)+'</strong></div></td><td class="power-tier-cell">'+(r.tier?'<span class="duel-result-badge power-tier '+r.tier.toLowerCase()+'">'+r.tier+'</span>':'—')+'</td><td data-label="Migration Power" class="numeric">'+num(r.power)+'</td><td data-label="Latest Change" class="numeric">'+ (r.change>0?'<span class="power-rank-up">'+delta(r.change)+'</span>':delta(r.change)) +'</td></tr>').join('')+'</tbody></table>':'<p class="power-range">No approved players yet.</p>';
  }
+ jump.onclick=()=>{
+  const row=table.querySelector('[data-own-rank]');
+  if(!row)return;
+  row.classList.add('power-rank-target');
+  row.focus({preventScroll:true});
+  row.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+ };
  draw(false);for(const b of panel.querySelectorAll('[data-view]'))b.onclick=()=>draw(b.dataset.view==='growth');
  }catch(e){if(panel.isConnected)panel.innerHTML='<div class="empty" role="alert">'+esc(e.message)+'</div>';}
 }
