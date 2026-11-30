@@ -175,3 +175,21 @@ html[data-theme="dark"] .power-tier.intermediate{--tier:#9aceff}
  .power-rankings td[data-label="Scan Dates"]{grid-column:1/-1;min-height:0}
  .power-rankings td{overflow-wrap:anywhere}
 }
+
+.power-panel .panel-head.power-tabs{display:flex;flex-direction:row;flex-wrap:wrap;justify-content:flex-start;gap:12px}
+.power-tabs .btn{width:auto;border:1px solid var(--line);background:transparent}
+.power-tabs .btn[aria-pressed=true]{background:var(--blue-soft);color:var(--blue-2);border-color:var(--blue)}
+.power-tabs .btn span{font-size:1.15em}
+.power-rank-up{color:var(--green);font-weight:800}
+.power-stat{display:block;width:100%;text-align:left;color:var(--ink);cursor:pointer}
+.power-stat:hover,.power-stat:focus-visible{border-color:var(--blue)}
+.power-stat .metric-label,.power-chart-link{display:block}
+.power-chart-link{margin-top:8px;font-size:.78rem;color:var(--blue-2)}
+.power-dialog{width:min(580px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;color:var(--ink);background:var(--card);margin:auto}
+.power-dialog::backdrop{background:#080906b8}
+.power-dialog form{display:flex;justify-content:flex-end}
+.power-dialog svg{display:block;width:100%;height:auto;color:var(--blue-2)}
+.power-dialog circle{fill:currentColor}
+.power-chart-grid,.power-chart-line{fill:none;stroke:var(--line)}
+.power-chart-line{stroke:currentColor;stroke-width:2.5;stroke-linejoin:round}
+.power-chart-scale{display:flex;flex-wrap:wrap;gap:8px 16px;color:var(--muted);font-size:.85rem}

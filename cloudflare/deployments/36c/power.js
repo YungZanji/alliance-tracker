@@ -45,8 +45,13 @@ export async function power(request,env,ctx,portal) {
   rows.forEach((r,i)=>{r.rank=r.power===null?null:i&&r.power===rows[i-1].power?rows[i-1].rank:i+1;r.tier=r.power===null?null:tier(r.power);});
   const identity=user.publicId?await env.DB.prepare('SELECT uid FROM players WHERE public_id=?').bind(user.publicId).first():null;
   const member=approved.find(r=>r.uid===identity?.uid);
-  const own=member?(history.get(member.uid)||[]).map(r=>({date:r.date,metrics:{...(r.metrics||{}),migratePower:r.power}})):[];
-  return json({rows,own,pinned:approved.some(r=>history.get(r.uid)?.[0]?.baselineAt),ownName:member?.name??null,dates:[...new Map(scans.map(s=>[localDay.format(new Date(s.captured_at)),s.captured_at])).keys()].slice(0,2),...(admin?{roster}:{})});
+  const point=(date,r)=>({date,metrics:{...(r.metrics||{}),migratePower:r.power}});
+  const own=member?(history.get(member.uid)||[]).map(r=>point(r.date,r)):[];
+  const trend=member&&!admin?scans.slice().reverse().flatMap(s=>{
+   const r=JSON.parse(s.rows_json).find(r=>r.uid===member.uid);
+   return r?[point(s.captured_at,r)]:[];
+  }):[];
+  return json({rows,own,trend,pinned:approved.some(r=>history.get(r.uid)?.[0]?.baselineAt),ownName:member?.name??null,dates:[...new Map(scans.map(s=>[localDay.format(new Date(s.captured_at)),s.captured_at])).keys()].slice(0,2),...(admin?{roster}:{})});
  }
  if(!admin||request.method!=='POST'||request.headers.get('origin')!==new URL(request.url).origin)return json({error:'Request not allowed.'},403);
  let body;

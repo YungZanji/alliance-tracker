@@ -8,6 +8,20 @@ const growthBadge=n=>{
  return '<span class="power-change '+tone+'" aria-label="'+label+(n==null?'':': '+delta(n))+'"><span aria-hidden="true">'+icon+'</span> '+(n==null?label:delta(n))+'</span>';
 };
 const range=(a,b)=>a&&b?date(a)+' → '+date(b):b?'Only '+date(b):'No scan';
+export function trendChart(points,key){
+ const series=points.filter(p=>Number.isFinite(p.metrics[key])&&Number.isFinite(Date.parse(p.date)));
+ if(!series.length)return '<p class="muted">No saved readings for this stat.</p>';
+ const values=series.map(p=>p.metrics[key]), min=Math.min(...values),max=Math.max(...values);
+ const start=Date.parse(series[0].date), end=Date.parse(series.at(-1).date);
+ const xy=series.map((p,i)=>[start===end?180:16+328*(Date.parse(p.date)-start)/(end-start),min===max?80:144-128*(values[i]-min)/(max-min)]);
+ return '<div class="power-chart-scale"><span>High '+num(max)+'</span><span>Low '+num(min)+'</span></div>'+
+  '<svg viewBox="0 0 360 160" role="img" aria-label="'+metrics[key]+' over '+series.length+' scans">'+
+  '<path class="power-chart-grid" d="M16 16H344 M16 80H344 M16 144H344"/>'+
+  '<polyline class="power-chart-line" points="'+xy.map(p=>p.join(',')).join(' ')+'"/>'+
+  xy.map(([x,y],i)=>'<circle cx="'+x+'" cy="'+y+'" r="4"><title>'+date(series[i].date)+': '+num(values[i])+'</title></circle>').join('')+'</svg>'+
+  '<p class="muted">'+range(series.length>1?series[0].date:null,series.at(-1).date)+' · '+series.length+(series.length===1?' scan':' scans')+'</p>'+
+  '<details><summary>Scan values</summary><ul>'+series.map((p,i)=>'<li>'+date(p.date)+': <strong>'+num(values[i])+'</strong></li>').join('')+'</ul></details>';
+}
 async function api(path,body){
  const r=await fetch(path,body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});
  const data=await r.json();if(!r.ok)throw Error(data.error||'Unable to load Power.');return data;
@@ -19,7 +33,7 @@ export async function renderPower(main){
  const data=await api('/api/power');
  if(!panel.isConnected)return;
  panel.classList.add('power-panel');
- panel.innerHTML='<div class="panel-head power-tabs" role="group" aria-label="Power view"><button class="btn btn-secondary" type="button" data-view="rank">Rankings</button><button class="btn btn-secondary" type="button" data-view="growth">Growth</button></div><p class="muted power-range" data-dates></p><div class="table-wrap" data-table></div>';
+ panel.innerHTML='<div class="panel-head power-tabs" role="group" aria-label="Power view"><button class="btn btn-secondary" type="button" data-view="rank"><span aria-hidden="true">≡</span> Rankings</button><button class="btn btn-secondary" type="button" data-view="growth"><span aria-hidden="true">↗</span> Growth</button></div><p class="muted power-range" data-dates></p><div class="table-wrap" data-table></div>';
  const table=panel.querySelector('[data-table]');
  function draw(growth){
   for(const b of panel.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String((b.dataset.view==='growth')===growth));
@@ -28,11 +42,18 @@ export async function renderPower(main){
   if(growth){
    table.innerHTML=current?'<section class="power-growth"><h2>'+esc(data.ownName)+'</h2><div class="power-grid">'+Object.entries(metrics).map(([key,label])=>{
     const now=current.metrics[key], before=previous?.metrics[key];
-    return '<article class="card"><div class="metric-label">'+label+'</div><strong>'+num(now)+'</strong>'+growthBadge(now==null||before==null?null:now-before)+'</article>';
-   }).join('')+'</div></section>':'<p class="power-range">No power history is linked to your player account.</p>';
+    return '<button type="button" class="card power-stat" data-stat="'+key+'" aria-haspopup="dialog"><span class="metric-label">'+label+'</span><strong>'+num(now)+'</strong>'+growthBadge(now==null||before==null?null:now-before)+'<span class="power-chart-link">View trend ↗</span></button>';
+   }).join('')+'</div><dialog class="card power-dialog" aria-labelledby="power-chart-title"><form method="dialog"><button class="btn btn-secondary" autofocus>Close</button></form><h3 id="power-chart-title"></h3><div data-chart></div></dialog></section>':'<p class="power-range">No power history is linked to your player account.</p>';
+   const dialog=table.querySelector('dialog');
+   for(const card of table.querySelectorAll('[data-stat]'))card.onclick=()=>{
+    const key=card.dataset.stat;
+    dialog.querySelector('h3').textContent=metrics[key]+' trend';
+    dialog.querySelector('[data-chart]').innerHTML=trendChart(data.trend?.length?data.trend:[...data.own].reverse(),key);
+    dialog.showModal();
+   };
    return;
   }
-  table.innerHTML=data.rows.length?'<table class="responsive-table power-rankings"><thead><tr><th>Rank</th><th>Player</th><th class="numeric">Migration Power</th><th class="numeric">Change</th><th>Scan Dates</th></tr></thead><tbody>'+data.rows.map(r=>'<tr><td data-label="Rank" class="rank-cell">'+ (r.rank==null?"—":"#"+num(r.rank)) +'</td><td data-label="Player" class="player-cell"><div class="power-player"><strong>'+esc(r.name)+'</strong>'+(r.tier?'<span class="duel-result-badge power-tier '+r.tier.toLowerCase()+'">'+r.tier+'</span>':'')+'</div></td><td data-label="Migration Power" class="numeric">'+num(r.power)+'</td><td data-label="Change" class="numeric">'+delta(r.change)+'</td><td data-label="Scan Dates" class="muted">'+range(r.from,r.to)+'</td></tr>').join('')+'</tbody></table>':'<p class="power-range">No approved players yet.</p>';
+  table.innerHTML=data.rows.length?'<table class="responsive-table power-rankings"><thead><tr><th>Rank</th><th>Player</th><th class="numeric">Migration Power</th><th class="numeric">Change</th><th>Scan Dates</th></tr></thead><tbody>'+data.rows.map(r=>'<tr><td data-label="Rank" class="rank-cell">'+ (r.rank==null?"—":"#"+num(r.rank)) +'</td><td data-label="Player" class="player-cell"><div class="power-player"><strong>'+esc(r.name)+'</strong>'+(r.tier?'<span class="duel-result-badge power-tier '+r.tier.toLowerCase()+'">'+r.tier+'</span>':'')+'</div></td><td data-label="Migration Power" class="numeric">'+num(r.power)+'</td><td data-label="Change" class="numeric">'+ (r.change>0?'<span class="power-rank-up">'+delta(r.change)+'</span>':delta(r.change)) +'</td><td data-label="Scan Dates" class="muted">'+range(r.from,r.to)+'</td></tr>').join('')+'</tbody></table>':'<p class="power-range">No approved players yet.</p>';
  }
  draw(false);for(const b of panel.querySelectorAll('[data-view]'))b.onclick=()=>draw(b.dataset.view==='growth');
  const me=await api('/api/auth/me');if(!me.user?.isAdmin||!panel.isConnected)return;

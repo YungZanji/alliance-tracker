@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {power,pairs,tier} from './power.js';
+import {trendChart} from './power-page.js';
 const sqlite=new DatabaseSync(':memory:');
 sqlite.exec(readFileSync(new URL('./migrations/0005_power.sql',import.meta.url),'utf8'));
 sqlite.exec("CREATE TABLE players(uid TEXT,public_id TEXT); INSERT INTO players VALUES('1','p1'),('2','p2');");
@@ -25,6 +26,9 @@ const data=await (await call('/api/power')).json();
 assert.equal(data.roster,undefined);
 assert.deepEqual(data.rows.map(x=>[x.name,x.change,x.from.slice(0,10)]),[['Two',200,'2026-11-12'],['One',100,'2026-11-07']]);
 assert.deepEqual(data.own.map(x=>x.metrics.armyKill),[20,10]);
+ assert.deepEqual(data.trend.map(x=>x.metrics.armyKill),[10,20]);
+ assert.equal((trendChart(data.trend,"armyKill").match(/<circle /g)||[]).length,2);
+ assert.match(trendChart(data.trend,"heroPower"),/No saved readings/);
 assert.deepEqual([tier(270000001),tier(270000000),tier(160000000),tier(60000000)],['Elite','Advanced','Intermediate','Regular']);
 if(process.argv[2]){
  const payload=JSON.parse(readFileSync(process.argv[2],'utf8'));
