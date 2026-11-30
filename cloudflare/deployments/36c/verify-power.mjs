@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import {power,pairs,tier} from './power.js';
+const sqlite=new DatabaseSync(':memory:');
+sqlite.exec(readFileSync(new URL('./migrations/0005_power.sql',import.meta.url),'utf8'));
+sqlite.exec("CREATE TABLE players(uid TEXT,public_id TEXT); INSERT INTO players VALUES('1','p1'),('2','p2');");
+const db={
+ prepare(sql,...values){const q=sqlite.prepare(sql);return {bind:(...next)=>db.prepare(sql,...next),all:()=>({results:q.all(...values)}),first:()=>q.get(...values),run:()=>q.run(...values)};},
+ async batch(jobs){sqlite.exec('BEGIN');try{jobs.forEach(j=>j.run());sqlite.exec('COMMIT');}catch(e){sqlite.exec('ROLLBACK');throw e;}}
+};
+const url='https://36c.state261.app';
+let user={publicId:'p1',isAdmin:true};
+const portal={fetch:async()=>Response.json({user})};
+const call=(path,body,origin=url)=>power(new Request(url+path,body?{method:'POST',headers:{origin},body:JSON.stringify(body)}:{}),{DB:db},null,portal);
+const row=(uid,power,armyKill)=>({uid,power,metrics:{armyKill}});
+const scan=(day,...rows)=>({date:'2026-11-'+day+'Z',rows});
+const roster=[{uid:'1',name:'One',status:'member'},{uid:'2',name:'Two',status:'member'},{uid:'3',name:'Farm',status:'farm'}];
+const scans=[scan('07T22:00:00',row('1',100,10)),scan('12T12:00:00',row('2',90,13)),scan('12T22:00:00',row('2',99,15)),scan('20T22:00:00',row('1',200,20),row('2',299,30),row('3',999,1))];
+assert.equal((await call('/api/admin/power',{roster,scans})).status,200);
+assert.equal((await call('/api/admin/power',{roster},'https://example.com')).status,403);
+user={publicId:'p1'};
+assert.equal((await call('/api/admin/power')).status,403);
+const data=await (await call('/api/power')).json();
+assert.equal(data.roster,undefined);
+assert.deepEqual(data.rows.map(x=>[x.name,x.change,x.from.slice(0,10)]),[['Two',200,'2026-11-12'],['One',100,'2026-11-07']]);
+assert.deepEqual(data.own.map(x=>x.metrics.armyKill),[20,10]);
+assert.deepEqual([tier(270000001),tier(270000000),tier(160000000),tier(60000000)],['Elite','Advanced','Intermediate','Regular']);
+if(process.argv[2]){
+ const payload=JSON.parse(readFileSync(process.argv[2],'utf8'));
+ user={publicId:'p1',isAdmin:true};
+ assert.equal((await call('/api/admin/power',payload)).status,200);
+ const history=pairs(db.prepare('SELECT * FROM power_scans ORDER BY captured_at DESC').all().results);
+ assert.equal(payload.roster.filter(r=>r.status==='member'&&history.get(r.uid)?.length===2).length,99);
+ for(const r of payload.roster.filter(r=>r.status==='member')){
+  assert.ok(history.get(r.uid).every(x=>Object.keys(x.metrics).length===9));
+ }
+}
+console.log('Verified Power imports, personal stats privacy, rank tiers and per-player baseline dates.');

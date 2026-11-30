@@ -88,13 +88,13 @@ appText = appText.replace("const allowed = ['home',", "const allowed = ['duel-le
 appText = appText.replace("if (route === 'duel') return renderDuelPage();", "if (route === 'duel-league') return renderDuelLeague(document.getElementById('main'));\n  if (route === 'duel') return renderDuelPage();");
 appText = appText.replace('Alliance Duel today, with State Ruler, Glory War and the combined seasonal participation leaderboard built into the same identity system.', 'Alliance Duel scores, the Duel League opponent path, and the Canyon Clash battle plan in one place.');
 appText = appText.replace("Track Alliance Duel performance now, add State Ruler and Glory War as their game responses are confirmed, and keep a stable player identity through every name change.", "Track Alliance Duel scores, explore the Duel League opponent path, and prepare for Canyon Clash.");
-appText = appText.replace("${featureCard('duel',", "${featureCard('duel-league', 'duel', 'Duel League', 'Road to the Final', 'See the alliances on our path to the final.', 'League', 'amber')}\n        ${featureCard('canyon', 'ruler', 'Canyon Clash', 'Battle plan', 'Team positions and rotations for every phase.', 'Plan', 'amber')}\n        ${featureCard('duel',");
+appText = appText.replace(/(\$\{featureCard\('duel',.*\)\})/, "$1\n        ${featureCard('power', 'duel', 'Power Rankings', 'Player growth', 'Compare your stats across scans.', 'Power', 'amber')}\n        ${featureCard('duel-league', 'duel', 'Duel League', 'Road to the Final', 'See the alliances on our path to the final.', 'League', 'amber')}\n        ${featureCard('canyon', 'ruler', 'Canyon Clash', 'Battle plan', 'Team positions and rotations for every phase.', 'Plan', 'amber')}");
 appText = "import { renderLifetimeLeaderboard } from './lifetime-leaderboard.js';\n" + appText;
 appText = appText.replace("if (route === 'leaderboards') return renderParticipation();", "if (route === 'leaderboards') return renderLifetimeLeaderboard(document.getElementById('main'));");
 appText = appText.replace("state.participation = await api('/api/participation')", "state.participation = await api('/api/duel/lifetime-contribution')");
 appText = appText.replace("'Combined participation'", "'Lifetime Duel points'");
 appText = "import { renderPower } from './power-page.js';\n" + appText;
-appText = appText.replace("${navButton('duel-league', 'Duel League')}", "${navButton('duel-league', 'Duel League')} ${navButton('power', 'Power')}");
+appText = appText.replace("${navButton('duel-league', 'Duel League')}", "${navButton('power', 'Power')} ${navButton('duel-league', 'Duel League')}");
 appText = appText.replace("const allowed = ['duel-league',", "const allowed = ['power', 'duel-league',");
 appText = appText.replace("if (route === 'duel-league')", "if (route === 'power') return renderPower(document.getElementById('main'));\n  if (route === 'duel-league')");
 fs.copyFileSync(path.join(root,'deployments/36c/power.js'),path.join(out,'power.js'));
@@ -104,7 +104,7 @@ fs.copyFileSync(path.join(root,'deployments/36c/lifetime-contribution.js'),path.
 fs.copyFileSync(path.join(root,'deployments/36c/lifetime-leaderboard.js'),path.join(out,'public/lifetime-leaderboard.js'));
 
 const orderPath=path.join(out,'public/app-v080.js');
-fs.writeFileSync(orderPath,fs.readFileSync(orderPath,'utf8').replace("'Alliance Duel','State Ruler'","'Alliance Duel','Duel League','State Ruler'"));
+fs.writeFileSync(orderPath,fs.readFileSync(orderPath,'utf8').replace("'Alliance Duel','State Ruler'","'Alliance Duel','Power','Duel League','State Ruler'"));
 const guidePath=path.join(out,'public/app-v072.js');
 let guide=fs.readFileSync(guidePath,'utf8');
 // Prevent the retained guide extension from mounting navigation or a direct route.
@@ -125,7 +125,7 @@ fs.writeFileSync(portalPath, portal);
 const htmlPath = path.join(out, 'public/index.html');
 let html = fs.readFileSync(htmlPath, 'utf8')
   .replace('href="/favicon.svg"', 'href="/brand/alliance-36c-icon.svg"')
-  .replace('</head>', '<link rel="stylesheet" href="/brand/theme.css?v=1">\n</head>');
+  .replace('</head>', '<link rel="stylesheet" href="/brand/theme.css?v=2">\n</head>');
 fs.writeFileSync(htmlPath, html);
 
 fs.cpSync(path.join(root, 'deployments/36c/migrations'), path.join(out, 'migrations'), { recursive: true });

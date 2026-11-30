@@ -136,3 +136,24 @@ html[data-theme="dark"] { --green:#8fca9d;--green-soft:#1c3022;--red:#f29896;--r
 .card-contender .league-team-status{color:var(--amber);background:var(--amber-soft);border:1px solid var(--amber)}
 .league-connector{font-size:28px;font-weight:bold;padding:10px}
 @media(max-width:600px){.league-stage{padding:12px}.league-team{padding:11px}.league-team-status{font-size:.7rem;padding:5px 7px}.league-matchup{padding:16px}.league-stage-head{align-items:flex-start}}
+
+/* Power rankings use the same controls and badge shapes as the event pages. */
+.power-tabs{justify-content:flex-start;gap:8px}
+.power-tabs [aria-pressed=true]{background:var(--blue-soft);color:var(--blue-2);border-color:var(--blue)}
+.power-range,.power-growth{padding-inline:16px}
+.power-growth{padding-bottom:16px}
+.power-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:12px}
+.power-grid strong{display:block;font-size:1.4rem;margin-block:6px}
+.power-tier{background:color-mix(in srgb,var(--tier) 15%,var(--card));color:var(--tier);border:1px solid color-mix(in srgb,var(--tier) 48%,var(--card))}
+.power-tier.elite{--tier:#725000}
+.power-tier.advanced{--tier:#6734a0}
+.power-tier.intermediate{--tier:#175b9e}
+.power-tier.regular{--tier:var(--muted)}
+.power-admin summary{cursor:pointer}
+.power-admin input[type=file]{max-width:100%;margin:0 8px 8px 0}
+.power-roster{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:8px}
+.power-roster p{margin:0;border:1px solid var(--line);padding:8px;border-radius:10px;display:flex;justify-content:space-between;align-items:end;gap:8px}
+.power-roster label{display:grid;gap:6px;min-width:0}
+html[data-theme="dark"] .power-tier.elite{--tier:#efca75}
+html[data-theme="dark"] .power-tier.advanced{--tier:#d4afff}
+html[data-theme="dark"] .power-tier.intermediate{--tier:#9aceff}
