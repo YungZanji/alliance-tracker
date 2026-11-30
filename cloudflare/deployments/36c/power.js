@@ -51,7 +51,8 @@ export async function power(request,env,ctx,portal) {
    const r=JSON.parse(s.rows_json).find(r=>r.uid===member.uid);
    return r?[point(s.captured_at,r)]:[];
   }):[];
-  return json({rows,own,trend,pinned:approved.some(r=>history.get(r.uid)?.[0]?.baselineAt),ownName:member?.name??null,dates:[...new Map(scans.map(s=>[localDay.format(new Date(s.captured_at)),s.captured_at])).keys()].slice(0,2),...(admin?{roster}:{})});
+  const tracking=await env.DB.prepare('SELECT MIN(captured_at) AS started FROM power_scans').first();
+  return json({rows,own,trend,trackingSince:tracking?.started??null,pinned:approved.some(r=>history.get(r.uid)?.[0]?.baselineAt),ownName:member?.name??null,dates:[...new Map(scans.map(s=>[localDay.format(new Date(s.captured_at)),s.captured_at])).keys()].slice(0,2),...(admin?{roster}:{})});
  }
  if(!admin||request.method!=='POST'||request.headers.get('origin')!==new URL(request.url).origin)return json({error:'Request not allowed.'},403);
  let body;

@@ -193,3 +193,10 @@ html[data-theme="dark"] .power-tier.intermediate{--tier:#9aceff}
 .power-chart-grid,.power-chart-line{fill:none;stroke:var(--line)}
 .power-chart-line{stroke:currentColor;stroke-width:2.5;stroke-linejoin:round}
 .power-chart-scale{display:flex;flex-wrap:wrap;gap:8px 16px;color:var(--muted);font-size:.85rem}
+.power-tier-cell .power-tier{width:fit-content;white-space:nowrap}
+.power-dialog svg text{fill:var(--muted);font-size:11px;font-family:inherit;font-variant-numeric:tabular-nums}
+@media(max-width:760px){
+ .power-rankings td.player-cell{padding-inline-end:7.5rem}
+ .power-rankings td.power-tier-cell{grid-column:2;grid-row:1;justify-self:end;align-self:center;width:fit-content;min-height:0;z-index:1;padding:0 8px;border:0;background:transparent}
+ .power-rankings td.power-tier-cell::before{content:none}
+}

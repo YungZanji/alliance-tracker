@@ -8,18 +8,36 @@ const growthBadge=n=>{
  return '<span class="power-change '+tone+'" aria-label="'+label+(n==null?'':': '+delta(n))+'"><span aria-hidden="true">'+icon+'</span> '+(n==null?label:delta(n))+'</span>';
 };
 const range=(a,b)=>a&&b?date(a)+' → '+date(b):b?'Only '+date(b):'No scan';
+const chartDay=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Vancouver',year:'numeric',month:'2-digit',day:'2-digit'});
+const shortDay=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Vancouver',month:'short',day:'numeric'});
+const compact=new Intl.NumberFormat('en-CA',{notation:'compact',maximumSignificantDigits:4});
+export function weeklyPoints(points,key){
+ const weeks=new Map();
+ for(const p of points){
+  const value=p.metrics[key], time=Date.parse(p.date);
+  if(!Number.isFinite(value)||!Number.isFinite(time))continue;
+  const day=Date.parse(chartDay.format(new Date(time))+'T00:00:00Z');
+  const offset=(new Date(day).getUTCDay()+3)%7-3;
+  const week=day-offset*86400000, distance=Math.abs(offset), old=weeks.get(week);
+  if(!old||distance<old.distance||(distance===old.distance&&time>old.time))weeks.set(week,{p,distance,time});
+ }
+ return [...weeks.values()].sort((a,b)=>a.time-b.time).map(x=>x.p);
+}
 export function trendChart(points,key){
- const series=points.filter(p=>Number.isFinite(p.metrics[key])&&Number.isFinite(Date.parse(p.date)));
+ const series=weeklyPoints(points,key);
  if(!series.length)return '<p class="muted">No saved readings for this stat.</p>';
  const values=series.map(p=>p.metrics[key]), min=Math.min(...values),max=Math.max(...values);
  const start=Date.parse(series[0].date), end=Date.parse(series.at(-1).date);
- const xy=series.map((p,i)=>[start===end?180:16+328*(Date.parse(p.date)-start)/(end-start),min===max?80:144-128*(values[i]-min)/(max-min)]);
- return '<div class="power-chart-scale"><span>High '+num(max)+'</span><span>Low '+num(min)+'</span></div>'+
-  '<svg viewBox="0 0 360 160" role="img" aria-label="'+metrics[key]+' over '+series.length+' scans">'+
-  '<path class="power-chart-grid" d="M16 16H344 M16 80H344 M16 144H344"/>'+
+ const xy=series.map((p,i)=>[start===end?202:60+284*(Date.parse(p.date)-start)/(end-start),min===max?78:142-128*(values[i]-min)/(max-min)]);
+ const ticks=min===max?[[78,min]]:[[14,max],[78,(min+max)/2],[142,min]];
+ const dates=series.length===1?[0]:series.length===2?[0,1]:[0,Math.floor((series.length-1)/2),series.length-1];
+ return '<svg viewBox="0 0 370 174" role="img" aria-label="'+metrics[key]+' over '+series.length+' weekly scans">'+
+  ticks.map(([y,v])=>'<path class="power-chart-grid" d="M60 '+y+'H344"/><text x="54" y="'+(y+4)+'" text-anchor="end">'+compact.format(v)+'</text>').join('')+
+  '<path class="power-chart-grid" d="M60 14V142H344"/>'+
   '<polyline class="power-chart-line" points="'+xy.map(p=>p.join(',')).join(' ')+'"/>'+
-  xy.map(([x,y],i)=>'<circle cx="'+x+'" cy="'+y+'" r="4"><title>'+date(series[i].date)+': '+num(values[i])+'</title></circle>').join('')+'</svg>'+
-  '<p class="muted">'+range(series.length>1?series[0].date:null,series.at(-1).date)+' · '+series.length+(series.length===1?' scan':' scans')+'</p>'+
+  xy.map(([x,y],i)=>'<circle cx="'+x+'" cy="'+y+'" r="4"><title>'+date(series[i].date)+': '+num(values[i])+'</title></circle>').join('')+
+  dates.map(i=>'<text x="'+xy[i][0]+'" y="163" text-anchor="'+(dates.length===1?'middle':i===0?'start':i===series.length-1?'end':'middle')+'">'+shortDay.format(new Date(series[i].date))+'</text>').join('')+'</svg>'+
+  '<p class="muted">'+range(series.length>1?series[0].date:null,series.at(-1).date)+' · '+series.length+(series.length===1?' weekly scan':' weekly scans')+'</p>'+
   '<details><summary>Scan values</summary><ul>'+series.map((p,i)=>'<li>'+date(p.date)+': <strong>'+num(values[i])+'</strong></li>').join('')+'</ul></details>';
 }
 async function api(path,body){
@@ -38,7 +56,7 @@ export async function renderPower(main){
  function draw(growth){
   for(const b of panel.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String((b.dataset.view==='growth')===growth));
   const [current,previous]=data.own;
-  panel.querySelector('[data-dates]').textContent=growth?range(previous?.date,current?.date):data.pinned?'Comparison dates are shown per player.':data.dates.length?'Latest scan comparison: '+range(data.dates[1],data.dates[0])+'. Earlier baselines are shown per player.':'No scans uploaded yet.';
+  panel.querySelector('[data-dates]').textContent=growth?range(previous?.date,current?.date):data.trackingSince?'Tracking growth since '+date(data.trackingSince):'No scans uploaded yet.';
   if(growth){
    table.innerHTML=current?'<section class="power-growth"><h2>'+esc(data.ownName)+'</h2><div class="power-grid">'+Object.entries(metrics).map(([key,label])=>{
     const now=current.metrics[key], before=previous?.metrics[key];
@@ -53,7 +71,7 @@ export async function renderPower(main){
    };
    return;
   }
-  table.innerHTML=data.rows.length?'<table class="responsive-table power-rankings"><thead><tr><th>Rank</th><th>Player</th><th class="numeric">Migration Power</th><th class="numeric">Change</th><th>Scan Dates</th></tr></thead><tbody>'+data.rows.map(r=>'<tr><td data-label="Rank" class="rank-cell">'+ (r.rank==null?"—":"#"+num(r.rank)) +'</td><td data-label="Player" class="player-cell"><div class="power-player"><strong>'+esc(r.name)+'</strong>'+(r.tier?'<span class="duel-result-badge power-tier '+r.tier.toLowerCase()+'">'+r.tier+'</span>':'')+'</div></td><td data-label="Migration Power" class="numeric">'+num(r.power)+'</td><td data-label="Change" class="numeric">'+ (r.change>0?'<span class="power-rank-up">'+delta(r.change)+'</span>':delta(r.change)) +'</td><td data-label="Scan Dates" class="muted">'+range(r.from,r.to)+'</td></tr>').join('')+'</tbody></table>':'<p class="power-range">No approved players yet.</p>';
+  table.innerHTML=data.rows.length?'<table class="responsive-table power-rankings"><thead><tr><th>Rank</th><th>Player</th><th>Tier</th><th class="numeric">Migration Power</th><th class="numeric">Change</th></tr></thead><tbody>'+data.rows.map(r=>'<tr><td data-label="Rank" class="rank-cell">'+ (r.rank==null?"—":"#"+num(r.rank)) +'</td><td data-label="Player" class="player-cell"><div class="power-player"><strong>'+esc(r.name)+'</strong></div></td><td class="power-tier-cell">'+(r.tier?'<span class="duel-result-badge power-tier '+r.tier.toLowerCase()+'">'+r.tier+'</span>':'—')+'</td><td data-label="Migration Power" class="numeric">'+num(r.power)+'</td><td data-label="Change" class="numeric">'+ (r.change>0?'<span class="power-rank-up">'+delta(r.change)+'</span>':delta(r.change)) +'</td></tr>').join('')+'</tbody></table>':'<p class="power-range">No approved players yet.</p>';
  }
  draw(false);for(const b of panel.querySelectorAll('[data-view]'))b.onclick=()=>draw(b.dataset.view==='growth');
  const me=await api('/api/auth/me');if(!me.user?.isAdmin||!panel.isConnected)return;

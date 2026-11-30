@@ -93,7 +93,7 @@ appText = "import { renderLifetimeLeaderboard } from './lifetime-leaderboard.js'
 appText = appText.replace("if (route === 'leaderboards') return renderParticipation();", "if (route === 'leaderboards') return renderLifetimeLeaderboard(document.getElementById('main'));");
 appText = appText.replace("state.participation = await api('/api/participation')", "state.participation = await api('/api/duel/lifetime-contribution')");
 appText = appText.replace("'Combined participation'", "'Lifetime Duel points'");
-appText = "import { renderPower } from './power-page.js?v=3';\n" + appText;
+appText = "import { renderPower } from './power-page.js?v=4';\n" + appText;
 appText = appText.replace("${navButton('duel-league', 'Duel League')}", "${navButton('power', 'Power')} ${navButton('duel-league', 'Duel League')}");
 appText = appText.replace("const allowed = ['duel-league',", "const allowed = ['power', 'duel-league',");
 appText = appText.replace("if (route === 'duel-league')", "if (route === 'power') return renderPower(document.getElementById('main'));\n  if (route === 'duel-league')");
@@ -125,7 +125,7 @@ fs.writeFileSync(portalPath, portal);
 const htmlPath = path.join(out, 'public/index.html');
 let html = fs.readFileSync(htmlPath, 'utf8')
   .replace('href="/favicon.svg"', 'href="/brand/alliance-36c-icon.svg"')
-  .replace('</head>', '<link rel="stylesheet" href="/brand/theme.css?v=4">\n</head>');
+  .replace('</head>', '<link rel="stylesheet" href="/brand/theme.css?v=5">\n</head>');
 fs.writeFileSync(htmlPath, html);
 
 fs.cpSync(path.join(root, 'deployments/36c/migrations'), path.join(out, 'migrations'), { recursive: true });
