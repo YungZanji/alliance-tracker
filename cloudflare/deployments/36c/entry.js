@@ -1,3 +1,4 @@
+import { power } from './power.js';
 import { reconcileTerminal, filterResetRanks } from './terminal-duel.js';
 import { handleLifetimeContribution } from './lifetime-contribution.js';
 import { handleLeague } from './catalog-power.js';
@@ -13,6 +14,7 @@ const ALLIANCE_ID = '0beb659cf5274a96952d91401ae41698';
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (['/api/power','/api/admin/power'].includes(url.pathname)) return power(request,env,ctx,portal);
     if (url.pathname === '/api/duel/lifetime-contribution' && request.method === 'GET') return handleLifetimeContribution(request,env,ctx,portal);
     if (url.pathname === '/api/duel/league' && request.method === 'GET') return handleLeague(request,env,ctx,portal);
     if (url.pathname === '/api/duel/league-power') return Response.json({ok:false,error:'Migration power lookup is paused.'},{status:410});

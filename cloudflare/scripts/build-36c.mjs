@@ -93,6 +93,12 @@ appText = "import { renderLifetimeLeaderboard } from './lifetime-leaderboard.js'
 appText = appText.replace("if (route === 'leaderboards') return renderParticipation();", "if (route === 'leaderboards') return renderLifetimeLeaderboard(document.getElementById('main'));");
 appText = appText.replace("state.participation = await api('/api/participation')", "state.participation = await api('/api/duel/lifetime-contribution')");
 appText = appText.replace("'Combined participation'", "'Lifetime Duel points'");
+appText = "import { renderPower } from './power-page.js';\n" + appText;
+appText = appText.replace("${navButton('duel-league', 'Duel League')}", "${navButton('duel-league', 'Duel League')} ${navButton('power', 'Power')}");
+appText = appText.replace("const allowed = ['duel-league',", "const allowed = ['power', 'duel-league',");
+appText = appText.replace("if (route === 'duel-league')", "if (route === 'power') return renderPower(document.getElementById('main'));\n  if (route === 'duel-league')");
+fs.copyFileSync(path.join(root,'deployments/36c/power.js'),path.join(out,'power.js'));
+fs.copyFileSync(path.join(root,'deployments/36c/power-page.js'),path.join(out,'public/power-page.js'));
 fs.writeFileSync(appPath,appText);
 fs.copyFileSync(path.join(root,'deployments/36c/lifetime-contribution.js'),path.join(out,'lifetime-contribution.js'));
 fs.copyFileSync(path.join(root,'deployments/36c/lifetime-leaderboard.js'),path.join(out,'public/lifetime-leaderboard.js'));
