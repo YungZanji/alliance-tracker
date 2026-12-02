@@ -31,3 +31,5 @@ Thumbs.db
 
 # Isolated 36C deployment artifact (contains the selected D1 UUID)
 cloudflare/.build-36c/
+cloudflare/.build-36c-local/
+cloudflare/.36c-local/

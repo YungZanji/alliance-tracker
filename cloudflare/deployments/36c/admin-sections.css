@@ -1,0 +1,55 @@
+.local-admin-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px;
+  margin-bottom: 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+}
+
+.local-admin-tabs .local-admin-tab {
+  justify-content: flex-start;
+  color: var(--muted);
+  background: transparent;
+  box-shadow: none;
+  padding: 9px 13px;
+}
+
+.local-admin-tabs .local-admin-tab[aria-selected="true"] {
+  background: var(--blue-soft);
+  color: var(--blue-2);
+}
+
+.local-admin-layout :is(.local-admin-tab, .local-admin-panel):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.local-admin-panel {
+  min-width: 0;
+}
+
+.local-admin-panel[hidden] {
+  display: none;
+}
+
+.local-admin-panel > .section:first-child {
+  margin-top: 0;
+}
+
+.local-admin-mobile {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .local-admin-tabs {
+    display: none;
+  }
+
+  .local-admin-mobile {
+    display: grid;
+    margin-bottom: 18px;
+  }
+}

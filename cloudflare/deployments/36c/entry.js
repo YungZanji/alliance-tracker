@@ -3,6 +3,7 @@ import { reconcileTerminal, filterResetRanks } from './terminal-duel.js';
 import { handleLifetimeContribution } from './lifetime-contribution.js';
 import { handleLeague } from './catalog-power.js';
 import { handleOwnerLogin } from './src/scoring-entry-v161.js';
+import { handleMemberPins } from './member-pins.mjs';
 import portal from './src/scoring-entry-v164.js';
 
 const DUEL_DATASETS = new Set([
@@ -11,9 +12,23 @@ const DUEL_DATASETS = new Set([
 ]);
 const ALLIANCE_ID = '0beb659cf5274a96952d91401ae41698';
 
+const memberPortal = {
+  async fetch(request, env, ctx) {
+    const response = await portal.fetch(request, env, ctx);
+    if (!response.ok || new URL(request.url).pathname !== '/api/auth/login') return response;
+    const headers = new Headers(response.headers);
+    headers.append('set-cookie', 'at_admin=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax');
+    return new Response(response.body, { status: response.status, headers });
+  }
+};
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (env.LOCAL_36C_DEV !== '1') {
+      const memberResponse = handleMemberPins(request, env, ctx, memberPortal, url.pathname);
+      if (memberResponse) return memberResponse;
+    }
     if (['/api/power','/api/admin/power'].includes(url.pathname)) return power(request,env,ctx,portal);
     if (url.pathname === '/api/duel/lifetime-contribution' && request.method === 'GET') return handleLifetimeContribution(request,env,ctx,portal);
     if (url.pathname === '/api/duel/league' && request.method === 'GET') return handleLeague(request,env,ctx,portal);
@@ -68,11 +83,7 @@ export default {
         stateId: 261, uploadsEnabled, status: uploadsEnabled ? 'duel_sync_ready' : 'awaiting_capture_setup' });
     }
     if (url.pathname === '/api/auth/login' && request.method === 'POST') {
-      const response = await portal.fetch(request, env, ctx);
-      if (!response.ok) return response;
-      const headers = new Headers(response.headers);
-      headers.append('set-cookie', 'at_admin=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax');
-      return new Response(response.body, { status: response.status, headers });
+      return memberPortal.fetch(request, env, ctx);
     }
     // Existing portal authentication enforces administrator credentials and sessions.
     const adminAuth = ['/api/auth/admin-login', '/api/auth/admin-logout', '/api/auth/admin-password'].includes(url.pathname);

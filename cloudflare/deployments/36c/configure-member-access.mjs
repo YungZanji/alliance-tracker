@@ -1,0 +1,71 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+export function configureMemberAccess(root, out, { invitations, allowBlankPin }) {
+  const appPath=path.join(out,'public/app.js');
+  let app=fs.readFileSync(appPath,'utf8');
+  const fields=/<div class="field" style="margin-top:22px">\s*<label for="uid">Player UID<\/label>[\s\S]*?<\/div>/;
+  const inputRead=/  const uidInput =[^\n]*\n  const value =[^\n]*\n  const uid =[^\n]*\n  const ownerSignIn =[^\n]*/;
+  const loginCall="    await api(ownerSignIn ? '/api/auth/owner-login' : '/api/auth/login', {";
+  const body='body: JSON.stringify(ownerSignIn ? { password: value } : { uid })';
+  if(!fields.test(app)||!inputRead.test(app)||!app.includes(loginCall)||!app.includes(body))throw new Error('The 36C sign-in form changed.');
+  app="import { pinSignInFields, mountPinSignIn, signInFields, collectPersonalPin } from './member-pin-sign-in.js';\n"+app
+   .replace('id="login-form"','id="login-form" data-local-member-sign-in')
+   .replace('<h2>Sign in with your UID</h2>','<h2>Sign in to 36C</h2>')
+   .replace('Open your profile in Last Z, copy your player UID, and paste it below. Your UID stays tied to your account even when your in-game name changes.','Enter your Last Z Player UID and six-digit PIN.')
+   .replace(fields,()=> '${pinSignInFields}')
+   .replace("  document.getElementById('login-form').addEventListener('submit', login);","  const form = document.getElementById('login-form');\n  mountPinSignIn(form, " + JSON.stringify(allowBlankPin) + ");\n  form.addEventListener('submit', login);")
+   .replace(inputRead,'  const { ownerSignIn, password, uid, pin } = signInFields(event.currentTarget);')
+   .replace(loginCall,loginCall.replace('await api', 'const auth = await api'))
+   .replace(body,'body: JSON.stringify(ownerSignIn ? { password } : { uid, pin })')
+   .replace('    let verified;',"    if (auth.setupRequired && !await collectPersonalPin(document.getElementById('login-form'), auth, renderLogin)) return;\n\n    let verified;")
+   .replace("    if (ownerSignIn && uidInput) uidInput.value = '';\n",'');
+  fs.copyFileSync(path.join(root,'deployments/36c/member-pin-sign-in.js'),path.join(out,'public/member-pin-sign-in.js'));
+  for(const [file,condition] of [
+   ['app-v061.js','if (form && uid) {'],
+   ['login-autofill-v124.js',"if (!form || !input || input.dataset.passwordManagerV124 === '1') return;"]
+  ]){
+   const filePath=path.join(out,'public',file);
+   const script=fs.readFileSync(filePath,'utf8');
+   if(!script.includes(condition))throw new Error(`The legacy login enhancement changed in ${file}.`);
+   const guard=file==='app-v061.js' ? "if (form && uid && !form.hasAttribute('data-local-member-sign-in')) {"
+     : "if (!form || !input || form.hasAttribute('data-local-member-sign-in') || input.dataset.passwordManagerV124 === '1') return;";
+   fs.writeFileSync(filePath,script.replace(condition,guard));
+  }
+  const adminMount="void mountPowerAdmin(document.getElementById('main'));";
+  if(!app.includes(adminMount))throw new Error('The 36C Admin panel changed.');
+  let adminMounts=adminMount;
+  if(invitations){
+   app="import { mountMemberPinAdmin } from './member-pin-admin.js';\n"+app;
+   adminMounts+="\n    void mountMemberPinAdmin(document.getElementById('main'));";
+   fs.copyFileSync(path.join(root,'deployments/36c/member-pin-admin.js'),path.join(out,'public/member-pin-admin.js'));
+  }
+  app="import { mountAdminSections } from './admin-sections.js';\n"+app
+   .replace(adminMount,`${adminMounts}\n    mountAdminSections(document.getElementById('main'));`)
+   .replace('System health, login history and participation configuration. Player UIDs are never displayed in this panel.',
+     'Manage 36C access, roster, scoring, and history.');
+  fs.writeFileSync(appPath,app);
+
+  for(const file of ['admin-sections.js','admin-sections.css']){
+   fs.copyFileSync(path.join(root,'deployments/36c',file),path.join(out,'public',file));
+  }
+  const activityPath=path.join(out,'public/app-v078.js');
+  const activity=fs.readFileSync(activityPath,'utf8');
+  const activityAnchor="const head = main.querySelector('.page-head');\n  if (head && !head.querySelector('.admin-activity-open'))";
+  if(!activity.includes(activityAnchor))throw new Error('The 36C Admin activity control changed.');
+  fs.writeFileSync(activityPath,activity.replace(activityAnchor,
+   "const head = main.querySelector('#local-admin-panel-security') || main.querySelector('.page-head');\n  if (head && !main.querySelector('.admin-activity-open'))"));
+
+  const scoringPath=path.join(out,'public/app-v076.js');
+  const scoring=fs.readFileSync(scoringPath,'utf8');
+  const scoringMount='modernizeWeightEditor(legacyForm, data);\n    addScaleEditor(main, legacyForm, data);';
+  const weightsListener="replacement.addEventListener('submit', saveContributionWeights);";
+  if(!scoring.includes(scoringMount)||!scoring.includes(weightsListener))throw new Error('The 36C contribution editor changed.');
+  fs.writeFileSync(scoringPath,scoring
+   .replace(scoringMount,"if (!legacyForm.isConnected) return;\n    const weightForm = modernizeWeightEditor(legacyForm, data);\n    addScaleEditor(main, weightForm, data);")
+   .replace(weightsListener,`${weightsListener}\n  return replacement;`));
+
+  const indexPath=path.join(out,'public/index.html');
+  let index=fs.readFileSync(indexPath,'utf8').replace('</head>','  <link rel="stylesheet" href="/admin-sections.css">\n</head>');
+  fs.writeFileSync(indexPath,index);
+}

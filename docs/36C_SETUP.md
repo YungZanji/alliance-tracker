@@ -5,6 +5,20 @@ Worker: alliance-tracker-36c
 D1: alliance-tracker-36c-db
 Branch: feature/36c-state261
 
+## Member access
+
+Use **Admin sign-in** with the existing owner password. Open **Admin → Member
+Access → Invitations** to issue five-day PINs to approved roster members. The
+owner account is excluded from the member queue. Existing players with UID-only
+access can keep signing in until their invitation is issued. After issuance,
+they use the temporary PIN to set a personal PIN. Activating a personal PIN or
+completing recovery revokes previous player sessions.
+
+Use **Select not issued** before a group rollout and export the Message Lab
+JSON from the issuing tab before leaving it. Issuing and exporting PINs do not
+send messages. Replace an expired invitation with **Reissue PIN**. Use
+**Recovery** for a player who already set a personal PIN.
+
 ## This first stage
 A separate branded build of the latest portal and its schema. WDZ sources,
 deployment workflow, D1 and desktop settings remain unchanged. Public preview is

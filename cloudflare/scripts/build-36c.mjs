@@ -1,11 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { configureMemberAccess } from '../deployments/36c/configure-member-access.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const profile = JSON.parse(fs.readFileSync(path.join(root, 'deployments/36c/profile.json')));
 const databaseId = process.argv[2];
 if (!/^[a-f0-9-]{36}$/i.test(databaseId || '')) throw new Error('Supply the NEW 36C D1 UUID.');
-const out = path.join(root, '.build-36c');
+const local = process.argv.includes('--local-dev');
+const out = path.join(root, local ? '.build-36c-local' : '.build-36c');
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 // Build a separate branded artifact. The original WDZ source remains untouched.
@@ -15,7 +17,10 @@ for (const dir of ['src', 'public']) {
   for (const file of fs.readdirSync(path.join(out, dir))) {
     if (!/\.(js|html|css|txt|svg)$/.test(file)) continue;
     const target = path.join(out, dir, file);
-    let text = fs.readFileSync(target, 'utf8')
+    let text = fs.readFileSync(target, 'utf8');
+    // The template signatures use LF, including in Windows local checkouts.
+    text = text.replaceAll('\r\n', '\n');
+    text = text
       .replaceAll('wdz.state305.cc', profile.hostname)
       .replaceAll('State305', 'State261')
       .replaceAll('WDZ', profile.allianceAbbr)
@@ -126,12 +131,19 @@ portal = portal.replace(headerMark, '<span class="brand-mark"><img src="/brand/a
 fs.writeFileSync(portalPath, portal);
 const htmlPath = path.join(out, 'public/index.html');
 let html = fs.readFileSync(htmlPath, 'utf8')
-  .replace('href="/favicon.svg"', 'href="/brand/alliance-36c-icon.svg"')
+  .replace('<link rel="icon" href="/favicon.svg" type="image/svg+xml">', [
+    '<link rel="icon" href="/brand/alliance-36c-favicon-48.png" type="image/png" sizes="48x48">',
+    '<link rel="icon" href="/brand/alliance-36c-favicon-180.png" type="image/png" sizes="180x180">',
+    '<link rel="icon" href="/brand/alliance-36c-favicon.svg" type="image/svg+xml" sizes="any">',
+    '<link rel="apple-touch-icon" href="/brand/alliance-36c-favicon-180.png" sizes="180x180">'
+  ].join('\n  '))
   .replace('</head>', '<link rel="stylesheet" href="/brand/theme.css?v=7">\n</head>');
 fs.writeFileSync(htmlPath, html);
 
 fs.cpSync(path.join(root, 'deployments/36c/migrations'), path.join(out, 'migrations'), { recursive: true });
 fs.copyFileSync(path.join(root, 'deployments/36c/entry.js'), path.join(out, 'entry.js'));
+fs.copyFileSync(path.join(root, 'deployments/36c/member-pins.mjs'), path.join(out, 'member-pins.mjs'));
+configureMemberAccess(root, out, { invitations: !local || process.argv.includes('--snapshot'), allowBlankPin: !local });
 fs.copyFileSync(path.join(root, 'deployments/36c/catalog-power.js'), path.join(out, 'catalog-power.js'));
 fs.copyFileSync(path.join(root,'deployments/36c/terminal-duel.js'),path.join(out,'terminal-duel.js'));
 const ranksPath=path.join(out,'public/app-v062.js');
@@ -142,13 +154,13 @@ ranks=ranks.replace(rankPattern,'const allianceRank = fallbackAllianceRank;');
 fs.writeFileSync(ranksPath,ranks);
 
 fs.writeFileSync(path.join(out, 'wrangler.jsonc'), JSON.stringify({
-  name: profile.workerName, main: './entry.js',
+  name: local ? 'alliance-tracker-36c-local' : profile.workerName, main: './entry.js',
   compatibility_date: '2026-08-07', compatibility_flags: ['nodejs_compat'],
-  keep_vars: true, workers_dev: true,
+  keep_vars: true, workers_dev: !local,
   assets: { directory: './public', binding: 'ASSETS', not_found_handling: 'single-page-application', run_worker_first: true },
-  d1_databases: [{ binding: 'DB', database_name: profile.databaseName, database_id: databaseId, migrations_dir: './migrations' }],
+  d1_databases: [{ binding: 'DB', database_name: local ? 'alliance-tracker-36c-local' : profile.databaseName, database_id: databaseId, migrations_dir: './migrations' }],
   triggers: { crons: [] },
-  vars: { APP_NAME: '36C Alliance Tracker', PRIMARY_ALLIANCE_ABBR: '36C', PROFILE_ID: profile.profileId, PRIMARY_STATE: '261' },
-  observability: { enabled: true }
+  vars: { APP_NAME: '36C Alliance Tracker', PRIMARY_ALLIANCE_ABBR: '36C', PROFILE_ID: profile.profileId, PRIMARY_STATE: '261', ...(local ? { LOCAL_36C_DEV: '1' } : {}) },
+  observability: { enabled: !local }
 }, null, 2));
 console.log('Prepared isolated 36C artifact. Uploads and administrator bootstrap are disabled.');
