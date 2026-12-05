@@ -1,3 +1,7 @@
+#member-pin-admin [data-copy-uid][hidden] {
+  display: none;
+}
+
 .local-admin-tabs {
   display: flex;
   flex-wrap: wrap;

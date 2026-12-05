@@ -29,13 +29,16 @@ function instructions(member, recovery) {
   const expires = localDate.format(member.invite.expires_at);
   return recovery
     ? `Hey ${member.name}, here’s your 36C Alliance Tracker PIN reset. Your username is ${member.uid}. Open the link I send next, enter that username, and paste the recovery PIN from the following message. It expires on ${expires}. Choose and confirm a new six-digit PIN. If your browser asks to save or update your sign-in, save the PIN you just chose.`
-    : `Hey ${member.name}, the 36C Alliance Tracker is ready. Your username is ${member.uid}. Open the link I send next, enter that username, and paste the temporary PIN from the following message. It expires on ${expires}. The site will ask you to choose and confirm your own six-digit PIN. If your browser asks to save or update your sign-in, save the PIN you just chose. Next time, use this username and your new PIN.`;
+    : `Hey ${member.name}, the 36C Alliance Tracker is ready. Open the link in the next message. Your username is your Last Z Player UID (UUID). Copy it from the third message, then paste the temporary PIN from the fourth message. Your temporary PIN expires on ${expires}. Once you sign in, you’ll choose your own six-digit PIN. For future sign-ins, use the same UUID and the PIN you chose. If you need your username again, you can copy your Player UID from your Last Z profile.`;
 }
 
 function downloadMessagePlan(recipients) {
   const messages = recipients.flatMap(({ member, pin }) => [
     // Message Lab also accepts template fields. Treat braces in roster names as literals.
-    instructions(member, false).replace(/[{}]/g, brace => brace + brace), site, pin
+    instructions(member, false).replace(/[{}]/g, brace => brace + brace),
+    site,
+    member.uid,
+    pin
   ].map(body => ({ uid: member.uid, body })));
   const file = new Blob([JSON.stringify({ version: 1, messages }, null, 2) + '\n'], { type: 'application/json' });
   const link = document.createElement('a');
@@ -46,6 +49,7 @@ function downloadMessagePlan(recipients) {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return messages.length;
 }
 
 export async function mountMemberPinAdmin(main) {
@@ -88,6 +92,7 @@ export async function mountMemberPinAdmin(main) {
       <button class="btn btn-primary" type="button" data-issue disabled>Issue temporary PIN</button>
       <button class="btn btn-secondary" type="button" data-copy-instructions disabled>Copy instructions</button>
       <button class="btn btn-secondary" type="button" data-copy-link disabled>Copy link</button>
+      <button class="btn btn-secondary" type="button" data-copy-uid disabled>Copy UUID</button>
       <button class="btn btn-secondary" type="button" data-copy-pin disabled>Copy temporary PIN</button>
       <button class="btn btn-secondary" type="button" data-mark-sent disabled>Mark sent</button>
     </div>
@@ -106,7 +111,7 @@ export async function mountMemberPinAdmin(main) {
   const controls = Object.fromEntries(['overview','batch','confirm','confirm-copy','generate','generate-confirm','generate-cancel',
     'export','group-list','group-status','select-shown','select-not-issued','clear-group','member-status',
     'reissue-confirm','reissue-now','reissue-cancel',
-    'issue','copy-instructions','copy-link','copy-pin','mark-sent','manual-copy','pin-status'].map(name => [name, panel.querySelector(`[data-${name}]`)]));
+    'issue','copy-instructions','copy-link','copy-uid','copy-pin','mark-sent','manual-copy','pin-status'].map(name => [name, panel.querySelector(`[data-${name}]`)]));
   const modeButtons = [...panel.querySelectorAll('[data-mode]')];
   let members = [];
   let mode = 'invite';
@@ -177,6 +182,8 @@ export async function mountMemberPinAdmin(main) {
     controls.issue.disabled = busy || !member || member.activated !== recovery;
     controls['copy-instructions'].disabled = busy || !active;
     controls['copy-link'].disabled = busy || !active;
+    controls['copy-uid'].hidden = recovery;
+    controls['copy-uid'].disabled = busy || !active || recovery;
     controls['copy-pin'].textContent = recovery ? 'Copy recovery PIN' : 'Copy temporary PIN';
     controls['copy-pin'].disabled = busy || !active || !code || code.version !== member.invite.version;
     controls['mark-sent'].disabled = busy || !active || Boolean(member.invite.sent_at);
@@ -233,8 +240,8 @@ export async function mountMemberPinAdmin(main) {
         show('There are no current unsent PINs to export in this group.');
         return;
       }
-      downloadMessagePlan(ready);
-      show(`Downloaded ${ready.length * 3} messages for ${ready.length} members. The file contains their temporary PINs.`);
+      const messageCount = downloadMessagePlan(ready);
+      show(`Downloaded ${messageCount} messages for ${ready.length} members. The file contains their temporary PINs.`);
     } catch (error) {
       show(error.message);
     } finally {
@@ -321,6 +328,10 @@ export async function mountMemberPinAdmin(main) {
     if (isOpen(member?.invite)) void copy(instructions(member, mode === 'recovery'), 'Instructions copied.');
   });
   controls['copy-link'].addEventListener('click', () => { void copy(site, 'Website link copied.'); });
+  controls['copy-uid'].addEventListener('click', () => {
+    const member = selected();
+    if (member) void copy(member.uid, 'UUID copied.');
+  });
   controls['copy-pin'].addEventListener('click', () => {
     const member = selected();
     const code = codes.get(member?.uid);

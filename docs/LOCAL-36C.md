@@ -58,8 +58,9 @@ open **Admin → Member Access → Invitations**. Issue a PIN for one approved
 member or generate PINs for all members who still need an invitation. Temporary
 PINs contain six digits and expire five days after issuance.
 
-Each member has separate buttons to copy personalized instructions, the main
-site link, and the temporary PIN. Copy the PINs before leaving the panel. Use
+Each invitation has separate buttons to copy personalized instructions, the main
+site link, the member's UUID, and the temporary PIN in that order. Copy the PINs
+before leaving the panel. Use
 **Mark sent** after delivering the messages manually. The tracker stores PIN
 verifiers and displays newly generated codes only in the issuing panel.
 
@@ -71,9 +72,10 @@ queue after expiry. To replace a PIN for a member who hasn't activated, select
 that member, click **Reissue PIN**, and confirm. The old PIN stops working and
 the new PIN gets its own five-day window.
 Generate temporary PINs, then click **Export Message Lab JSON** before leaving
-Admin. The file contains three separate messages per member in Message Lab's
-version 1 format. The export includes only current, unsent PINs available in
-the open panel. It leaves the delivery status as-is.
+Admin. The file contains four separate messages per member in Message Lab's
+version 1 format: instructions, link, UUID, and temporary PIN. The export
+includes only current, unsent PINs available in the open panel. It leaves the
+delivery status as-is.
 
 In Player Message Lab, load a player snapshot with those UIDs, then choose
 **Load message plan JSON…** under **Recipient list** to review the drafts.
