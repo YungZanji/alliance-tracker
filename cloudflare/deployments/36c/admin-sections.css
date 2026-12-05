@@ -2,6 +2,161 @@
   display: none;
 }
 
+.member-invite-summary,
+.member-invite-filters {
+  display: grid;
+  gap: 8px;
+}
+
+.member-invite-summary {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 12px 0;
+}
+
+.member-invite-summary div {
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card-2);
+}
+
+.member-invite-summary dt,
+.member-invite-table time {
+  color: var(--muted);
+  font-size: .78rem;
+}
+
+.member-invite-summary dd {
+  margin: 0;
+  font-size: 1.3rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.member-invite-filters {
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+}
+
+.member-invite-list {
+  max-height: 26rem;
+  overflow: auto;
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.member-invite-table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.member-invite-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--card-2);
+}
+
+.member-invite-table :is(th, td) {
+  padding: 9px 10px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.member-invite-table thead th:first-child {
+  width: 42%;
+}
+
+.member-invite-table tbody th {
+  position: static;
+  background: var(--card);
+  color: var(--ink);
+  font-size: .88rem;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.member-invite-identity {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.member-invite-identity input {
+  flex: none;
+  accent-color: var(--blue);
+}
+
+.member-invite-identity button {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  color: var(--ink);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  cursor: pointer;
+}
+
+.member-invite-status {
+  display: inline-block;
+  padding: 3px 7px;
+  border-radius: 7px;
+  background: var(--card-2);
+  color: var(--muted);
+  font-size: .78rem;
+  font-weight: 650;
+}
+
+.member-invite-status:is([data-state="sent"], [data-state="activated"]) {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.member-invite-status:is([data-state="unsent"], [data-state="active"]) {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.member-invite-status[data-state="expired"] {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.member-invite-table time {
+  display: block;
+  margin-top: 3px;
+}
+
+.member-invite-actions-heading {
+  margin-top: 1.5rem;
+}
+
+@media (max-width: 650px) {
+  .member-invite-summary {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .member-invite-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .member-invite-filters .field:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .member-invite-table :is(th, td) {
+    padding: 7px 5px;
+  }
+
+  .member-invite-identity {
+    gap: 4px;
+  }
+}
+
 .local-admin-tabs {
   display: flex;
   flex-wrap: wrap;

@@ -64,13 +64,17 @@ before leaving the panel. Use
 **Mark sent** after delivering the messages manually. The tracker stores PIN
 verifiers and displays newly generated codes only in the issuing panel.
 
-For bulk work, expand **Choose recipients for a group** and click **Select not
-issued** to select members in the filtered list who have never had an invitation.
-You can also select recipients individually. With no group selected, generation
-uses all members who have never had an invitation. Issued members stay in the
-queue after expiry. To replace a PIN for a member who hasn't activated, select
-that member, click **Reissue PIN**, and confirm. The old PIN stops working and
-the new PIN gets its own five-day window.
+The invitation queue lists delivery and temporary PIN status separately. An
+invitation can be marked sent and later expire. **Activated** means the member
+set a personal PIN. **Marked sent** reflects the administrator's delivery record.
+Use the search and filters to find specific members or statuses.
+
+For bulk work, click **Select not issued** to select members in the filtered
+queue who have never had an invitation. With no group selected, generation uses
+all members who have never had an invitation. Issued members stay in the queue
+after expiry. To replace a PIN for a member who hasn't activated, click the
+member's name, choose **Reissue PIN**, and confirm. The old PIN stops working
+and the new PIN gets its own five-day window.
 Generate temporary PINs, then click **Export Message Lab JSON** before leaving
 Admin. The file contains four separate messages per member in Message Lab's
 version 1 format: instructions, link, UUID, and temporary PIN. The export

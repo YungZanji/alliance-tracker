@@ -16,6 +16,39 @@ async function request(body) {
 
 const isOpen = invite => Boolean(invite && !invite.used_at && invite.expires_at > Date.now());
 
+const deliveryLabels = {
+  unissued: 'Not issued',
+  unsent: 'Not marked sent',
+  sent: 'Marked sent',
+  unavailable: 'History unavailable'
+};
+const pinLabels = { unissued: '—', active: 'Active', expired: 'Expired', activated: 'Activated' };
+
+function invitationState(member) {
+  const invite = member.invite?.purpose === 'invite' ? member.invite : null;
+  const delivery = invite
+    ? invite.sent_at ? 'sent' : 'unsent'
+    : member.activated || member.invite ? 'unavailable' : 'unissued';
+  const pin = member.activated ? 'activated' : isOpen(invite) ? 'active' : member.invite ? 'expired' : 'unissued';
+  return { delivery, pin, invite };
+}
+
+function statusBadge(label, status, timestamp, detail) {
+  const cell = document.createElement('td');
+  const badge = document.createElement('span');
+  badge.className = 'member-invite-status';
+  badge.dataset.state = status;
+  badge.textContent = label;
+  cell.append(badge);
+  if (timestamp) {
+    const time = document.createElement('time');
+    time.dateTime = new Date(timestamp).toISOString();
+    time.textContent = detail + localDate.format(timestamp);
+    cell.append(time);
+  }
+  return cell;
+}
+
 function statusLabel(member) {
   if (isOpen(member.invite)) {
     if (member.invite.purpose === 'recovery') return member.invite.sent_at ? 'Recovery sent' : 'Recovery ready';
@@ -65,16 +98,43 @@ export async function mountMemberPinAdmin(main) {
     </div>
     <p data-overview></p>
     <div data-batch>
-      <details class="section">
-        <summary>Choose recipients for a group</summary>
-        <div class="field"><label for="member-pin-group-search">Filter group recipients</label><input id="member-pin-group-search" class="input" type="search" autocomplete="off"></div>
-        <div class="toolbar">
-          <button class="btn btn-secondary" type="button" data-select-shown>Select shown</button>
-          <button class="btn btn-secondary" type="button" data-select-not-issued>Select not issued</button>
-          <button class="btn btn-secondary" type="button" data-clear-group>Clear selection</button>
+      <dl class="member-invite-summary">
+        <div><dt>Not issued</dt><dd data-total-unissued>0</dd></div>
+        <div><dt>Ready to send</dt><dd data-total-ready>0</dd></div>
+        <div><dt>Marked sent</dt><dd data-total-sent>0</dd></div>
+        <div><dt>Expired</dt><dd data-total-expired>0</dd></div>
+        <div><dt>Activated</dt><dd data-total-activated>0</dd></div>
+      </dl>
+      <div class="member-invite-filters">
+        <div class="field"><label for="member-pin-group-search">Find in invitation queue</label><input id="member-pin-group-search" class="input" type="search" autocomplete="off"></div>
+        <div class="field"><label for="member-pin-delivery">Delivery</label>
+          <select id="member-pin-delivery" class="select">
+            <option value="">All delivery</option>
+            <option value="unissued">Not issued</option>
+            <option value="unsent">Not marked sent</option>
+            <option value="sent">Marked sent</option>
+          </select>
         </div>
-        <div role="group" aria-label="Group recipients" data-group-list style="max-height:16rem;overflow:auto"></div>
-      </details>
+        <div class="field"><label for="member-pin-validity">Temporary PIN</label>
+          <select id="member-pin-validity" class="select">
+            <option value="">All PIN states</option>
+            <option value="active">Active</option>
+            <option value="expired">Expired</option>
+            <option value="activated">Activated</option>
+          </select>
+        </div>
+      </div>
+      <div class="toolbar">
+        <button class="btn btn-secondary" type="button" data-select-shown>Select shown</button>
+        <button class="btn btn-secondary" type="button" data-select-not-issued>Select not issued</button>
+        <button class="btn btn-secondary" type="button" data-clear-group>Clear selection</button>
+      </div>
+      <div class="member-invite-list">
+        <table class="member-invite-table" aria-label="Invitation status by member">
+          <thead><tr><th scope="col">Member</th><th scope="col">Delivery</th><th scope="col">Temporary PIN</th></tr></thead>
+          <tbody data-group-list></tbody>
+        </table>
+      </div>
       <p data-group-status></p>
       <div class="toolbar">
         <button class="btn btn-primary" type="button" data-generate disabled>Generate temporary PINs</button>
@@ -85,6 +145,7 @@ export async function mountMemberPinAdmin(main) {
         <button class="btn btn-secondary" type="button" data-generate-cancel>Cancel</button>
       </p>
     </div>
+    <h3 class="member-invite-actions-heading" data-member-actions tabindex="-1">Individual PIN actions</h3>
     <div class="field"><label for="member-pin-search">Find a member</label><input id="member-pin-search" class="input" type="search" autocomplete="off"></div>
     <div class="field"><label for="member-pin-player">Roster member</label><select id="member-pin-player" class="select" disabled></select></div>
     <p data-member-status></p>
@@ -107,9 +168,12 @@ export async function mountMemberPinAdmin(main) {
   else main.prepend(panel);
   const search = panel.querySelector('#member-pin-search');
   const groupSearch = panel.querySelector('#member-pin-group-search');
+  const deliveryFilter = panel.querySelector('#member-pin-delivery');
+  const pinFilter = panel.querySelector('#member-pin-validity');
   const select = panel.querySelector('#member-pin-player');
   const controls = Object.fromEntries(['overview','batch','confirm','confirm-copy','generate','generate-confirm','generate-cancel',
-    'export','group-list','group-status','select-shown','select-not-issued','clear-group','member-status',
+    'export','group-list','group-status','select-shown','select-not-issued','clear-group','member-status','member-actions',
+    'total-unissued','total-ready','total-sent','total-expired','total-activated',
     'reissue-confirm','reissue-now','reissue-cancel',
     'issue','copy-instructions','copy-link','copy-uid','copy-pin','mark-sent','manual-copy','pin-status'].map(name => [name, panel.querySelector(`[data-${name}]`)]));
   const modeButtons = [...panel.querySelectorAll('[data-mode]')];
@@ -128,7 +192,11 @@ export async function mountMemberPinAdmin(main) {
 
   const groupMatches = () => {
     const filter = groupSearch.value.trim().toLocaleLowerCase();
-    return members.filter(member => !member.activated && (member.name.toLocaleLowerCase().includes(filter) || member.uid.includes(filter)));
+    return members.filter(member => {
+      if (!member.name.toLocaleLowerCase().includes(filter) && !member.uid.includes(filter)) return false;
+      const { delivery, pin } = invitationState(member);
+      return (!deliveryFilter.value || delivery === deliveryFilter.value) && (!pinFilter.value || pin === pinFilter.value);
+    });
   };
   const inGroup = member => !group.size || group.has(member.uid);
   const notIssued = member => !member.activated && !member.invite;
@@ -143,28 +211,66 @@ export async function mountMemberPinAdmin(main) {
   function renderGroupStatus() {
     const ready = exportable().length;
     const pending = pendingMembers().length;
-    const scope = group.size ? `${group.size} selected` : 'All eligible members';
-    controls['group-status'].textContent = `${scope} · ${pending} need an invitation · ${ready} ready to export`;
-    controls['confirm-copy'].textContent = `Generate temporary PINs for ${pending} members? Their five-day window starts now.`;
+    const matches = groupMatches();
+    const scope = group.size ? `${group.size} selected` : 'No selection (batch uses all eligible members)';
+    controls['group-status'].textContent = `${matches.length} shown · ${scope} · ${pending} can be issued · ${ready} ready to export`;
+    controls['confirm-copy'].textContent = `Generate temporary PINs for ${pending} ${pending === 1 ? 'member' : 'members'}? The five-day window starts now.`;
     controls.generate.disabled = busy || !pending;
     controls.export.disabled = busy || !ready;
-    controls['select-shown'].disabled = busy || !groupMatches().length;
-    controls['select-not-issued'].disabled = busy || !groupMatches().some(notIssued);
+    controls['select-shown'].disabled = busy || !matches.some(member => !member.activated);
+    controls['select-not-issued'].disabled = busy || !matches.some(notIssued);
     controls['clear-group'].disabled = busy || !group.size;
   }
 
   function renderGroupList() {
+    const totals = { unissued: 0, ready: 0, sent: 0, expired: 0, activated: 0 };
+    for (const member of members) {
+      const { delivery, pin } = invitationState(member);
+      if (delivery === 'unissued') totals.unissued++;
+      if (delivery === 'unsent' && pin === 'active') totals.ready++;
+      if (delivery === 'sent') totals.sent++;
+      if (pin === 'expired') totals.expired++;
+      if (pin === 'activated') totals.activated++;
+    }
+    for (const [key, count] of Object.entries(totals)) controls[`total-${key}`].textContent = count;
+
     const rows = groupMatches().map(member => {
-      const label = document.createElement('label');
-      label.style.display = 'block';
+      const row = document.createElement('tr');
+      const cell = document.createElement('th');
+      cell.scope = 'row';
+      const identity = document.createElement('div');
+      identity.className = 'member-invite-identity';
       const input = document.createElement('input');
       input.type = 'checkbox';
       input.value = member.uid;
       input.checked = group.has(member.uid);
-      input.disabled = busy;
-      label.append(input, ` ${member.name} — ${statusLabel(member)}`);
-      return label;
+      input.disabled = busy || member.activated;
+      input.setAttribute('aria-label', `Select ${member.name}`);
+      identity.append(input);
+      const name = document.createElement(member.activated ? 'span' : 'button');
+      name.textContent = member.name;
+      if (!member.activated) {
+        name.type = 'button';
+        name.dataset.manageMember = member.uid;
+        name.disabled = busy;
+        name.setAttribute('aria-label', `Manage invitation for ${member.name}`);
+      }
+      identity.append(name);
+      cell.append(identity);
+      const { delivery, pin, invite } = invitationState(member);
+      const timestamp = pin === 'activated' ? invite?.used_at : invite?.expires_at;
+      row.append(cell, statusBadge(deliveryLabels[delivery], delivery, invite?.sent_at, ''),
+        statusBadge(pinLabels[pin], pin, timestamp, pin === 'active' ? 'Until ' : ''));
+      return row;
     });
+    if (!rows.length) {
+      const empty = document.createElement('tr');
+      const cell = document.createElement('td');
+      cell.colSpan = 3;
+      cell.textContent = members.length ? 'No members match these filters.' : 'No approved members to show.';
+      empty.append(cell);
+      rows.push(empty);
+    }
     controls['group-list'].replaceChildren(...rows);
     renderGroupStatus();
   }
@@ -198,10 +304,8 @@ export async function mountMemberPinAdmin(main) {
     for (const member of matches) select.add(new Option(`${member.name} — ${statusLabel(member)}`, member.uid));
     select.value = matches.some(member => member.uid === previous) ? previous : '';
     select.disabled = busy || !matches.length;
-    const pending = members.filter(notIssued).length;
-    const activated = members.filter(member => member.activated).length;
     controls.overview.textContent = mode === 'invite'
-      ? `${members.length} approved members · ${activated} activated · ${pending} need an invitation. Copy or export newly issued PINs before leaving Admin.`
+      ? `${members.length} approved members. Delivery reflects what you mark as sent. Copy or export new PINs before closing this tab.`
       : 'Verify the member before issuing a recovery PIN. Recovery PINs expire after 24 hours.';
     controls.batch.hidden = mode !== 'invite';
     renderGroupList();
@@ -267,6 +371,18 @@ export async function mountMemberPinAdmin(main) {
 
   search.addEventListener('input', render);
   groupSearch.addEventListener('input', renderGroupList);
+  deliveryFilter.addEventListener('change', renderGroupList);
+  pinFilter.addEventListener('change', renderGroupList);
+  controls['group-list'].addEventListener('click', event => {
+    const button = event.target.closest('button[data-manage-member]');
+    if (!button || busy) return;
+    search.value = '';
+    render();
+    select.value = button.dataset.manageMember;
+    show('');
+    renderSelection();
+    controls['member-actions'].focus();
+  });
   controls['group-list'].addEventListener('change', event => {
     const input = event.target;
     if (input.type !== 'checkbox') return;
@@ -276,7 +392,7 @@ export async function mountMemberPinAdmin(main) {
     renderGroupStatus();
   });
   controls['select-shown'].addEventListener('click', () => {
-    for (const member of groupMatches()) group.add(member.uid);
+    for (const member of groupMatches()) if (!member.activated) group.add(member.uid);
     controls.confirm.hidden = true;
     renderGroupList();
   });
