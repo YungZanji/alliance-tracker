@@ -93,6 +93,7 @@ html[data-theme="dark"] .btn-primary{color:#151710}
 :root { --green:#166534;--green-soft:#e4f2e7;--red:#9f202c;--red-soft:#fbe7e9;--amber:#785516;--amber-soft:#f5ecd6; }
 html[data-theme="dark"] { --green:#8fca9d;--green-soft:#1c3022;--red:#f29896;--red-soft:#3a2221;--amber:#dfbe7e;--amber-soft:#342c1b; }
 .duel-result-badge.win,.badge-green {color:var(--green);background:var(--green-soft);border-color:var(--green)}
+.duel-result-badge.save {color:#b4dbfc;background:#192f42;border-color:#78a8ce}
 .duel-result-badge.loss,.badge-red {color:var(--red);background:var(--red-soft);border-color:var(--red)}
 .duel-result-badge.secured,.duel-result-badge.reduced,.badge-amber {color:var(--amber);background:var(--amber-soft);border-color:var(--amber)}
 .league-team.is-eliminated {border-style:dashed}
@@ -142,7 +143,7 @@ html[data-theme="dark"] { --green:#8fca9d;--green-soft:#1c3022;--red:#f29896;--r
 .power-range,.power-growth{padding-inline:16px}
 .power-growth{padding-bottom:16px}
 .power-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:12px}
-.power-grid strong{display:block;font-size:1.4rem;margin-block:6px}
+
 .power-tier{background:color-mix(in srgb,var(--tier) 15%,var(--card));color:var(--tier);border:1px solid color-mix(in srgb,var(--tier) 48%,var(--card))}
 .power-tier.elite{--tier:#725000}
 .power-tier.advanced{--tier:#6734a0}
@@ -158,9 +159,9 @@ html[data-theme="dark"] .power-tier.advanced{--tier:#d4afff}
 html[data-theme="dark"] .power-tier.intermediate{--tier:#9aceff}
 
 .power-tabs.panel-head{column-gap:8px}
-.power-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:10px}
-.power-grid .card{min-width:0;padding:clamp(10px,2.4vw,18px)}
-.power-grid strong{font-variant-numeric:tabular-nums;font-size:clamp(1rem,2.6vw,1.4rem);overflow-wrap:anywhere}
+.power-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,156px),1fr));gap:10px}
+.power-grid .card{min-width:0;padding:clamp(10px,2.4vw,18px);container-type:inline-size}
+.power-grid strong{display:block;margin-block:6px;font-variant-numeric:tabular-nums;font-size:1rem;font-size:min(1.4rem,calc(135cqi / var(--power-chars,12)));white-space:nowrap;letter-spacing:0}
 .power-change{display:inline-flex;align-items:center;gap:.3em;width:fit-content;max-width:100%;margin-top:4px;padding:4px 8px;border-radius:999px;font-size:.85rem;font-weight:800;font-variant-numeric:tabular-nums;color:var(--muted);background:var(--card-2)}
 .power-change.up{color:var(--green);background:var(--green-soft)}
 .power-change.down{color:var(--red);background:var(--red-soft)}
@@ -208,7 +209,7 @@ html[data-theme="dark"] .power-tier.intermediate{--tier:#9aceff}
 @media(max-width:760px){
  .lifetime-contribution-table td::before{white-space:normal;overflow-wrap:anywhere}
  .power-dialog{padding:14px}
- .power-grid strong{font-size:clamp(.92rem,3.5vw,1.4rem)}
+
 }
 
 .power-tabs .power-jump{margin-inline-start:auto}
@@ -219,3 +220,27 @@ html[data-theme="dark"] .power-tier.intermediate{--tier:#9aceff}
  .power-rankings .power-rank-target td.rank-cell,
  .power-rankings .power-rank-target td.power-tier-cell{background:transparent}
 }
+
+.duel-target-form { padding: 16px; }
+.duel-target-form button[type="submit"] { margin-top: 16px; }
+.duel-target-form > [role="status"] { margin: 0 0 12px; }
+.duel-target-form > [role="status"]:empty { display: none; }
+#duel-table td.duel-target-yellow {
+  background: color-mix(in srgb, var(--amber-soft) 62%, var(--card));
+  color: color-mix(in srgb, var(--amber) 88%, var(--ink));
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--amber) 72%, transparent);
+  font-weight: 800;
+}
+#duel-table tbody tr:hover td.duel-target-yellow {
+  background: color-mix(in srgb, var(--amber-soft) 72%, var(--card));
+}
+
+.duel-settings-group {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin: 16px 0 0;
+  padding: 12px;
+  min-width: 0;
+}
+.duel-settings-group legend { padding: 0 6px; font-weight: 700; }
+.duel-settings-group [role="status"]:empty { display: none; }

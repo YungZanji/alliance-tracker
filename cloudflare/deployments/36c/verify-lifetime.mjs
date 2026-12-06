@@ -22,7 +22,7 @@ const markup=lifetimeTable(result.players);
 assert(markup.includes('1,000,000,000'));assert(markup.includes('N/A'));assert(!markup.includes('weighted avg'));assert(!markup.includes('Index'));
 assert(lifetimeTable([{...result.players[0],name:'<img>'}]).includes('&lt;img&gt;'));
 let queried=false;
-const env={DB:{prepare(sql){assert(sql.includes('SUM(w.score)'));assert(!sql.includes('duel_daily'));assert(sql.includes('w.server_id=261'));queried=true;return {bind(id){assert.equal(id,'0beb659cf5274a96952d91401ae41698');return {all:async()=>({results:source})};}};}}};
+const env={DB:{prepare(sql){if (sql.includes('FROM duel_bye_weeks') || sql.includes('FROM participation_weights')) return {all:async()=>({results:[]})};assert(sql.includes('SUM(w.score)'));assert(!sql.includes('duel_daily'));assert(sql.includes('w.server_id=261'));queried=true;return {bind(id){assert.equal(id,'0beb659cf5274a96952d91401ae41698');return {all:async()=>({results:source})};}};}}};
 const request=new Request('https://example.test/api/duel/lifetime-contribution');
 const response=await handleLifetimeContribution(request,env,{}, {fetch:async()=>Response.json({user:{publicId:'a'}})});
 assert.equal(response.status,200);assert(queried);assert.deepEqual((await response.json()).players.map(p=>p.score),[43.48,34.78,21.74]);

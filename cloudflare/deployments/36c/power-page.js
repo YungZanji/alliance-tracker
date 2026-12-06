@@ -68,7 +68,8 @@ export async function renderPower(main){
   if(growth){
    table.innerHTML=current?'<section class="power-growth"><h2>'+esc(data.ownName)+'</h2><div class="power-grid">'+Object.entries(metrics).map(([key,label])=>{
     const now=current.metrics[key], before=previous?.metrics[key];
-    return '<button type="button" class="card power-stat" data-stat="'+key+'" aria-haspopup="dialog"><span class="metric-label">'+label+'</span><strong>'+num(now)+'</strong>'+growthBadge(now==null||before==null?null:now-before)+'<span class="power-chart-link">View trend ↗</span></button>';
+    const formatted = num(now);
+    return '<button type="button" class="card power-stat" data-stat="'+key+'" aria-haspopup="dialog"><span class="metric-label">'+label+'</span><strong style="--power-chars:'+Math.max(8, formatted.length)+'">'+formatted+'</strong>'+growthBadge(now==null||before==null?null:now-before)+'<span class="power-chart-link">View trend ↗</span></button>';
    }).join('')+'</div><dialog class="card power-dialog" aria-labelledby="power-chart-title"><form method="dialog"><button class="btn btn-secondary" autofocus>Close</button></form><h3 id="power-chart-title"></h3><div data-chart></div></dialog></section>':'<p class="power-range">No power history is linked to your player account.</p>';
    const dialog=table.querySelector('dialog');
    for(const card of table.querySelectorAll('[data-stat]'))card.onclick=()=>{

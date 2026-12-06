@@ -10,8 +10,10 @@ export function gameSunday(at) {
 }
 
 export async function rosterDatabase(env) {
-  if (!env.SNAPSHOT_DB || await env.DB.prepare('SELECT 1 FROM alliance_roster_scan WHERE id=1').first()) return env.DB;
-  return env.SNAPSHOT_DB;
+  if (!env.SNAPSHOT_DB) return env.DB;
+  const readScan = db => db.prepare('SELECT captured_at FROM alliance_roster_scan WHERE id=1').first();
+  const [local, snapshot] = await Promise.all([readScan(env.DB), readScan(env.SNAPSHOT_DB)]);
+  return local && (!snapshot || local.captured_at >= snapshot.captured_at) ? env.DB : env.SNAPSHOT_DB;
 }
 
 export async function membership(env) {

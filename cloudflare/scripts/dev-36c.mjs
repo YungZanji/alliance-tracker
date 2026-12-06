@@ -68,15 +68,6 @@ node(wrangler,'d1','migrations','apply','alliance-tracker-36c-local',...db);
 const hash='hmac256:'+createHmac('sha256',pepper).update(salt+'|'+password).digest('base64');
 const seed=path.join(local,'demo.sql');
 const expiredPinAttempts=Date.now()-15*60*1000;
-const eligible=snapshot?.eligibleUids.map(uid=>`'${uid}'`).join(',')||"''";
-const revokeMissing=snapshot?`
-DELETE FROM auth_sessions WHERE uid IN (SELECT uid FROM local_member_pins WHERE uid NOT IN (${eligible}));
-UPDATE players SET login_enabled=0 WHERE uid IN (SELECT uid FROM local_member_pins WHERE uid NOT IN (${eligible}));
-UPDATE local_member_pins SET pin_key=NULL,salt=NULL,digest=NULL,version='removed-from-roster'
-  WHERE digest IS NOT NULL AND uid NOT IN (${eligible});
-UPDATE local_member_invites SET pin_key=NULL,expires_at=0,claim_hash=NULL,claim_expires_at=NULL
-  WHERE pin_key IS NOT NULL AND uid NOT IN (${eligible});
-`:'';
 fs.writeFileSync(seed,`
 INSERT OR IGNORE INTO players(uid,public_id,current_name,alliance_id,alliance_abbr,alliance_name,server_id,first_seen_at,last_seen_at,login_enabled,is_admin)
 VALUES('3600000000000001','local-demo-player','Local Demo Player','0beb659cf5274a96952d91401ae41698','36C','36C',261,'2026-11-22T00:00:00Z','2026-11-29T00:00:00Z',1,1);
@@ -87,7 +78,6 @@ INSERT OR IGNORE INTO power_scans(captured_at,rows_json) VALUES
 ('2026-11-22T20:00:00.000Z','[{"uid":"3600000000000001","power":145000000,"metrics":{"migratePower":145000000,"armyKill":9800000}}]'),
 ('2026-11-29T20:00:00.000Z','[{"uid":"3600000000000001","power":150000000,"metrics":{"migratePower":150000000,"armyKill":10000000}}]');
 DELETE FROM local_member_pin_attempts WHERE window_start<=${expiredPinAttempts};
-${revokeMissing}
 `,{mode:0o600});
 node(wrangler,'d1','execute','alliance-tracker-36c-local',...db,'--file',seed);
 console.log('\nLocal 36C: http://localhost:8787\nDemo UID: 3600000000000001\nLocal admin password and upload token: cloudflare/.36c-local/credentials.json\n');

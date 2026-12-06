@@ -34,8 +34,13 @@ export function prepareSnapshot(directory) {
   const hash = createHash('sha256').update(source).digest('hex');
   const databaseId = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
   const seed = path.join(directory, 'mcp-snapshot.sql');
+  const scan = data.alliance_roster_scan;
+  const importedTables = scan === undefined ? tables : [...tables, 'alliance_roster_scan'];
+  if (scan !== undefined && (!Array.isArray(scan) || scan.length > 1 ||
+      (scan.length && (scan[0].id !== 1 || typeof scan[0].uids_json !== 'string' ||
+        !Number.isFinite(Date.parse(scan[0].captured_at)))))) throw new Error('Invalid imported roster scan.');
   const statements = [];
-  for (const table of tables) {
+  for (const table of importedTables) {
     const rows = data[table];
     if (!rows.length) continue;
     const columns = table === 'players' ? playerFields : Object.keys(rows[0]);
@@ -58,8 +63,9 @@ export function prepareSnapshot(directory) {
     statements.push(`${insert}${batch};`);
   }
   fs.writeFileSync(seed, statements.join('\n'), { mode: 0o600 });
-  const allianceUids = new Set(data.players.filter(player => player.alliance_abbr === '36C').map(player => player.uid));
-  const eligibleUids = data.power_roster.filter(row => row.status === 'member' && allianceUids.has(row.uid)).map(row => row.uid);
-  if (!eligibleUids.every(uid => typeof uid === 'string' && /^\d{6,24}$/.test(uid))) throw new Error('Invalid member UID in the snapshot.');
-  return { databaseId, seed, capturedAt, eligibleUids };
+  const scannedUids = scan?.length ? JSON.parse(scan[0].uids_json) : [];
+  if (!Array.isArray(scannedUids) || !scannedUids.every(uid => typeof uid === 'string' && /^\d{6,24}$/.test(uid))) {
+    throw new Error('Invalid member UID in the imported roster.');
+  }
+  return { databaseId, seed, capturedAt };
 }

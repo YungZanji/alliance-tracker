@@ -1,4 +1,3 @@
-import { randomInt } from 'node:crypto';
 import { handleOwnerLogin, signInOwnerWithVerifiedPin, verifyPassword } from './src/scoring-entry-v161.js';
 import { memberCanAccess, rosterDatabase } from './roster-access.mjs';
 
@@ -317,8 +316,19 @@ async function listMembers(env) {
   }));
 }
 
+const retrievableVersion = version => typeof version === 'string' && version.startsWith('v2:');
+
+async function temporaryPinFor(env, uid, version) {
+  const digest = await keyedPin(env, 'issued-pin-v2', uid + ':' + version);
+  return String(new DataView(digest).getUint32(0) % 1000000).padStart(6, '0');
+}
+
 async function issueInvites(env, targets, purpose, previousVersion = null) {
   const db = env.DB;
+  const rosterIsLocal = await rosterDatabase(env) === db;
+  const currentMemberGuard = rosterIsLocal
+    ? "AND EXISTS(SELECT 1 FROM current_alliance_members WHERE uid=?) AND NOT EXISTS(SELECT 1 FROM power_roster WHERE uid=? AND status='farm')"
+    : '';
   const blocked = new Set((await db.prepare('SELECT pin_key FROM local_member_invites WHERE pin_key IS NOT NULL').all()).results.map(row => row.pin_key));
   const now = Date.now();
   const isRecovery = purpose === 'recovery';
@@ -326,23 +336,25 @@ async function issueInvites(env, targets, purpose, previousVersion = null) {
   const issued = [];
   const statements = [];
   for (const { uid } of targets) {
-    let pin, fingerprint;
+    let pin, fingerprint, version;
     const saved = isRecovery ? await db.prepare('SELECT salt,digest FROM local_member_pins WHERE uid=?').bind(uid).first() : null;
     do {
-      pin = String(randomInt(1000000)).padStart(6, '0');
+      version = 'v2:' + crypto.randomUUID();
+      pin = await temporaryPinFor(env, uid, version);
       fingerprint = hex(await keyedPin(env, 'temporary', pin));
     } while (blocked.has(fingerprint) || (saved?.digest && await verifySavedPin(env, pin, saved)));
     blocked.add(fingerprint);
-    const version = crypto.randomUUID();
     statements.push(db.prepare(`INSERT INTO local_member_invites(uid,version,purpose,pin_key,expires_at)
         SELECT ?,?,?,?,? WHERE (SELECT EXISTS(SELECT 1 FROM local_member_pins WHERE uid=? AND digest IS NOT NULL))=?
         AND NOT EXISTS(SELECT 1 FROM players WHERE uid=? AND is_admin=1)
+        AND NOT EXISTS(SELECT 1 FROM member_access_pauses WHERE uid=?)
+        ${currentMemberGuard}
         AND (? IS NULL OR EXISTS(SELECT 1 FROM local_member_invites WHERE uid=? AND version=? AND purpose='invite'))
         ON CONFLICT(uid) DO UPDATE SET version=excluded.version,purpose=excluded.purpose,
         pin_key=excluded.pin_key,expires_at=excluded.expires_at,sent_at=NULL,used_at=NULL,claim_hash=NULL,claim_expires_at=NULL
         WHERE ?=1 OR local_member_invites.version=?`)
-      .bind(uid, version, purpose, fingerprint, expiresAt, uid, Number(isRecovery), uid,
-        previousVersion, uid, previousVersion, Number(isRecovery), previousVersion));
+      .bind(uid, version, purpose, fingerprint, expiresAt, uid, Number(isRecovery), uid, uid,
+        ...(rosterIsLocal ? [uid, uid] : []), previousVersion, uid, previousVersion, Number(isRecovery), previousVersion));
     issued.push({ uid, version, pin, expiresAt, purpose });
   }
   if (!statements.length) return json({ ok: true, issued: [] });
@@ -362,10 +374,30 @@ async function manage(request, env, ctx, tracker) {
   const auth = await tracker.fetch(new Request(new URL('/api/auth/me', request.url), { headers: request.headers }), env, ctx);
   if (!auth.ok) return auth;
   if (!(await auth.json()).user?.isAdmin) return fail('Administrator access is required.', 403);
-  if (request.method === 'GET') return json({ members: await listMembers(env) });
+  const roster = await rosterDatabase(env);
+  const scan = await roster.prepare('SELECT captured_at FROM alliance_roster_scan WHERE id=1').first();
+  if (request.method === 'GET') return json({ members: await listMembers(env), rosterCapturedAt: scan?.captured_at ?? null });
   if (request.method !== 'POST' || !sameOrigin(request)) return fail('Request is not allowed.', 403);
 
   const body = await readFields(request, 4096);
+  const issuanceActions = ['issue-all', 'issue-group', 'issue', 'reissue', 'recover', 'load-pins'];
+  if (issuanceActions.includes(body?.action) && !scan) {
+    return fail('Run Pull + Sync Duel / 36C Growth and wait for the roster upload before managing PINs.', 409);
+  }
+  if (body?.action === 'load-pins') {
+    const uid = clean(body.uid);
+    if (body.uid != null && !validUid(uid)) return fail('Choose a valid member.', 400);
+    const now = Date.now();
+    const members = await listMembers(env);
+    const available = members.filter(member => member.current && !member.paused && !member.farm &&
+      (!uid || member.uid === uid) && !member.invite?.sent_at && !member.invite?.used_at &&
+      member.invite?.expires_at > now && retrievableVersion(member.invite.version));
+    const issued = await Promise.all(available.map(async ({ uid, invite }) => ({
+      uid, version: invite.version, purpose: invite.purpose, expiresAt: invite.expires_at,
+      pin: await temporaryPinFor(env, uid, invite.version)
+    })));
+    return json({ ok: true, issued });
+  }
   if (body?.action === 'issue-all' || body?.action === 'issue-group') {
     const roster = await listMembers(env);
     let group;

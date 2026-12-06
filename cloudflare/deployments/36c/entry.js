@@ -1,3 +1,4 @@
+import { addDuelTargets, adminDuelTargets } from './duel-targets.mjs';
 import { power } from './power.js';
 import { reconcileTerminal, filterResetRanks } from './terminal-duel.js';
 import { handleLifetimeContribution } from './lifetime-contribution.js';
@@ -46,7 +47,10 @@ export default {
     if (url.pathname === '/api/duel/lifetime-contribution' && request.method === 'GET') {
       return withRosterStatus(await handleLifetimeContribution(request,env,ctx,portal),env);
     }
-    if (url.pathname === '/api/duel' && request.method === 'GET') return withRosterStatus(await portal.fetch(request,env,ctx),env);
+    if (url.pathname === '/api/admin/duel-targets') return adminDuelTargets(request, env, ctx, portal);
+    if (url.pathname === '/api/duel' && request.method === 'GET') {
+      return addDuelTargets(await withRosterStatus(await portal.fetch(request, env, ctx), env), env);
+    }
     if (url.pathname === '/api/admin/summary' && request.method === 'GET') {
       const response = await portal.fetch(request,env,ctx);
       if (!response.ok) return response;

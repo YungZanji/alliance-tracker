@@ -57,6 +57,11 @@ for (const dir of ['src', 'public']) {
         .replace('error.textContent = err.message;', "error.textContent = ownerSignIn ? 'Sign-in failed. Check your entry and try again.' : err.message;")
         .replace("    button.disabled = false;\n    button.textContent = 'Open Alliance Tracker';", "    if (ownerSignIn && uidInput) uidInput.value = '';\n    button.disabled = false;\n    button.textContent = 'Open Alliance Tracker';");
     }
+    if (file === 'app-v062.js') {
+      const legacyColoring = '      if (!cell) return;';
+      if (!text.includes(legacyColoring)) throw new Error('Legacy Duel score colors changed');
+      text = text.replace(legacyColoring, "      if (!cell || cell.hasAttribute('data-duel-target')) return;");
+    }
     const loginMount = { 'app-v081.js': 'mountGuestLogin', 'app-v084.js': 'mountPreviewEntry' }[file];
     if (dir === 'public' && loginMount) {
       const call = loginMount + '();';
@@ -99,7 +104,7 @@ appText = "import { renderLifetimeLeaderboard } from './lifetime-leaderboard.js?
 appText = appText.replace("if (route === 'leaderboards') return renderParticipation();", "if (route === 'leaderboards') return renderLifetimeLeaderboard(document.getElementById('main'));");
 appText = appText.replace("state.participation = await api('/api/participation')", "state.participation = await api('/api/duel/lifetime-contribution')");
 appText = appText.replace("'Combined participation'", "'Lifetime Duel points'");
-appText = "import { renderPower } from './power-page.js?v=6';\nimport { mountPowerAdmin } from './power-admin.js';\n" + appText;
+appText = "import { renderPower } from './power-page.js?v=7';\nimport { mountPowerAdmin } from './power-admin.js';\n" + appText;
 appText = appText.replace("${navButton('duel-league', 'Duel League')}", "${navButton('power', 'Power')} ${navButton('duel-league', 'Duel League')}");
 appText = appText.replace("const allowed = ['duel-league',", "const allowed = ['power', 'duel-league',");
 appText = appText.replace("if (route === 'duel-league')", "if (route === 'power') return renderPower(document.getElementById('main'));\n  if (route === 'duel-league')");
@@ -107,6 +112,12 @@ fs.copyFileSync(path.join(root,'deployments/36c/power.js'),path.join(out,'power.
 fs.copyFileSync(path.join(root,'deployments/36c/power-admin.js'),path.join(out,'public/power-admin.js'));
 fs.copyFileSync(path.join(root,'deployments/36c/power-page.js'),path.join(out,'public/power-page.js'));
 appText = appText.replace("document.getElementById('weights-form').addEventListener('submit', saveWeights);", "document.getElementById('weights-form').addEventListener('submit', saveWeights);\n    void mountPowerAdmin(document.getElementById('main'));");
+appText = appText
+  .replace('Participation weights</h3>', 'Contribution weights</h3>')
+  .replace('Weights only apply when that event has captured data. Until then it is excluded from the combined metric.', 'Enter event weights as percentages. Duel is the only active event in Overall Contribution.')
+  .replace('(summary.weights || []).map(weight', "(summary.weights || []).sort((a, b) => ['alliance_duel', 'state_ruler', 'glory_war'].indexOf(a.eventType) - ['alliance_duel', 'state_ruler', 'glory_war'].indexOf(b.eventType)).map(weight")
+  .replace('min="0" max="10" step="0.1" name="${esc(weight.eventType)}" value="${weight.weight}"', 'min="0" max="100" step="0.01" required aria-label="${esc(weight.label)} percent" name="${esc(weight.eventType)}" value="${Math.round(weight.weight * 10000) / 100}"')
+  .replace('[key, Number(value)]', '[key, Number(value) / 100]');
 fs.writeFileSync(appPath,appText);
 fs.copyFileSync(path.join(root,'deployments/36c/lifetime-contribution.js'),path.join(out,'lifetime-contribution.js'));
 fs.copyFileSync(path.join(root,'deployments/36c/lifetime-leaderboard.js'),path.join(out,'public/lifetime-leaderboard.js'));
@@ -132,13 +143,14 @@ portal = portal.replace(headerMark, '<span class="brand-mark"><img src="/brand/a
 fs.writeFileSync(portalPath, portal);
 const htmlPath = path.join(out, 'public/index.html');
 let html = fs.readFileSync(htmlPath, 'utf8')
+  .replace('<html lang="en">', '<html lang="en" data-theme="dark">')
   .replace('<link rel="icon" href="/favicon.svg" type="image/svg+xml">', [
     '<link rel="icon" href="/brand/alliance-36c-favicon-48.png" type="image/png" sizes="48x48">',
     '<link rel="icon" href="/brand/alliance-36c-favicon-180.png" type="image/png" sizes="180x180">',
     '<link rel="icon" href="/brand/alliance-36c-favicon.svg" type="image/svg+xml" sizes="any">',
     '<link rel="apple-touch-icon" href="/brand/alliance-36c-favicon-180.png" sizes="180x180">'
   ].join('\n  '))
-  .replace('</head>', '<link rel="stylesheet" href="/brand/theme.css?v=7">\n</head>');
+  .replace('</head>', '<link rel="stylesheet" href="/brand/theme.css?v=11">\n</head>');
 fs.writeFileSync(htmlPath, html);
 
 fs.cpSync(path.join(root, 'deployments/36c/migrations'), path.join(out, 'migrations'), { recursive: true });
@@ -146,6 +158,25 @@ fs.copyFileSync(path.join(root, 'deployments/36c/entry.js'), path.join(out, 'ent
 fs.copyFileSync(path.join(root, 'deployments/36c/member-pins.mjs'), path.join(out, 'member-pins.mjs'));
 fs.copyFileSync(path.join(root, 'deployments/36c/roster-access.mjs'), path.join(out, 'roster-access.mjs'));
 configureMemberAccess(root, out, { invitations: !local || process.argv.includes('--snapshot'), allowDemo: local });
+fs.copyFileSync(path.join(root, 'deployments/36c/duel-targets.mjs'), path.join(out, 'duel-targets.mjs'));
+fs.copyFileSync(path.join(root, 'deployments/36c/duel-target-ui.js'), path.join(out, 'public/duel-target-ui.js'));
+let duelTargetApp = fs.readFileSync(appPath, 'utf8');
+duelTargetApp = duelTargetApp
+  .replace("applyTheme(localStorage.getItem('alliance-theme') || 'dark');", "root.dataset.theme = 'dark';")
+  .replace(/^.*id="theme-button".*\n/m, '')
+  .replace(/^.*getElementById\('theme-button'\)\.addEventListener.*\n/m, '')
+  .replace(/^ *refreshThemeIcon\(\);\n/gm, '')
+  .replace(/function applyTheme\(theme\) \{[\s\S]*?(?=function showToast)/, '');
+
+for (const [before, after] of [
+  ["mountAdminSections(document.getElementById('main'));", "mountAdminSections(document.getElementById('main'));\n    void mountDuelTargets(document.getElementById('main'), api);"],
+  ['.map(value => `<td class="numeric">${fmt(value)}</td>`)', '.map((value, index) => targetScoreCell(data, value, index, fmt(value)))']
+]) {
+  if (!duelTargetApp.includes(before)) throw new Error('36C Duel target mount changed: ' + before);
+  duelTargetApp = duelTargetApp.replace(before, after);
+}
+fs.writeFileSync(appPath, "import { mountDuelTargets, targetScoreCell } from './duel-target-ui.js';\n" + duelTargetApp);
+
 fs.copyFileSync(path.join(root, 'deployments/36c/catalog-power.js'), path.join(out, 'catalog-power.js'));
 fs.copyFileSync(path.join(root,'deployments/36c/terminal-duel.js'),path.join(out,'terminal-duel.js'));
 const ranksPath=path.join(out,'public/app-v062.js');

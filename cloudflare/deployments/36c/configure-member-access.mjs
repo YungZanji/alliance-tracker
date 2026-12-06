@@ -69,14 +69,36 @@ export function configureMemberAccess(root, out, { invitations, allowDemo }) {
   fs.writeFileSync(activityPath,activity.replace(activityAnchor,
    "const head = main.querySelector('#local-admin-panel-security') || main.querySelector('.page-head');\n  if (head && !main.querySelector('.admin-activity-open'))"));
 
-  const scoringPath=path.join(out,'public/app-v076.js');
-  const scoring=fs.readFileSync(scoringPath,'utf8');
-  const scoringMount='modernizeWeightEditor(legacyForm, data);\n    addScaleEditor(main, legacyForm, data);';
-  const weightsListener="replacement.addEventListener('submit', saveContributionWeights);";
-  if(!scoring.includes(scoringMount)||!scoring.includes(weightsListener))throw new Error('The 36C contribution editor changed.');
-  fs.writeFileSync(scoringPath,scoring
-   .replace(scoringMount,"if (!legacyForm.isConnected) return;\n    const weightForm = modernizeWeightEditor(legacyForm, data);\n    addScaleEditor(main, weightForm, data);")
-   .replace(weightsListener,`${weightsListener}\n  return replacement;`));
+  const legacyScoringCalls = {
+    'app-v065.js': ['enhanceDuelBye(), ', 'enhanceScoringAdmin(), '],
+    'app-v067.js': ['enhanceAdminOverview(),'],
+    'app-v069.js': ['enhanceAdminSummaryColumn(),', 'enhanceByeWeightDefaults(),', 'enhanceWeekPolicyControls(),'],
+    'app-v071.js': ['await enhanceScoringAdmin();'],
+    'app-v072.js': ['enhanceDuelAdmin(),'],
+    'app-v075.js': ['enhanceSecuredAdmin();'],
+    'app-v076.js': ['enhanceContributionAdmin(),'],
+    'app-v086.js': ['enhanceGloryContributionAdmin(),']
+  };
+  for (const [file, calls] of Object.entries(legacyScoringCalls)) {
+    const scriptPath = path.join(out, 'public', file);
+    let script = fs.readFileSync(scriptPath, 'utf8');
+    for (const call of calls) {
+      if (!script.includes(call)) throw new Error('36C legacy scoring mount changed: ' + call);
+      script = script.replace(call, '');
+    }
+    if (file === 'app-v075.js') {
+      const outcomeBadge = '      if (badges.children.length)';
+      if (!script.includes(outcomeBadge)) throw new Error('Duel outcome badge mount changed.');
+      script = script.replace(outcomeBadge, `      if (data.dayTargets?.some(target => target.day === day.dayIndex && target.mode === 'save')) {
+        badges.insertAdjacentHTML('beforeend', '<span class="duel-result-badge save">SAVE</span>');
+      }
+${outcomeBadge}`);
+
+      script = script.replace(/^.*if \(day\.afterWeekSecured\).*\n/m, '')
+        .replace('. Later days count at ${Math.round(Number(outcome.securedWeekWeight || 0.35) * 100)}% for Contribution scoring.', '.');
+    }
+    fs.writeFileSync(scriptPath, script);
+  }
 
   const indexPath=path.join(out,'public/index.html');
   let index=fs.readFileSync(indexPath,'utf8').replace('</head>','  <link rel="stylesheet" href="/admin-sections.css">\n</head>');

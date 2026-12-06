@@ -1,7 +1,9 @@
 const sections = [
   { id: 'member', label: 'Member Access', selector: '#member-pin-admin, #guest-access-admin' },
   { id: 'roster', label: 'Roster & Power', selector: '.power-admin' },
-  { id: 'scoring', label: 'Scoring', selector: '.admin-grid, #season-management-admin, #absence-bye-overview, #duel-admin-context, #scoring-admin-v130, #duel-scoring-settings, #contribution-benchmarks, #contribution-scale-settings' },
+  { id: 'scoring', label: 'Scoring', selector: '.admin-grid' },
+  { id: 'save', label: 'Save & Byes', selector: '#duel-target-admin' },
+  { id: 'leave', label: 'Player Leave', selector: '#duel-admin-context' },
   { id: 'history', label: 'Data History & Restore', selector: '#duel-data-history' },
   { id: 'security', label: 'Security & Activity', selector: '#owner-tools, .admin-activity-open' },
   { id: 'overview', label: 'Overview', selector: '.metrics' }

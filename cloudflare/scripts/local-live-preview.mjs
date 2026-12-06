@@ -14,6 +14,7 @@ const duelTables = new Set([
 const readRoutes = new Map([
   ['/api/power', powerTables],
   ['/api/admin/power', powerTables],
+  ['/api/admin/duel-targets', duelTables],
   ['/api/dashboard', duelTables],
   ['/api/duel', duelTables],
   ['/api/duel-context', duelTables],
