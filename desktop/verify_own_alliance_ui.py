@@ -1,5 +1,6 @@
 """Windows CI layout smoke test. Never attaches to or sends requests to the game."""
 import os
+import gc
 import faulthandler
 faulthandler.dump_traceback_later(90,exit=True)
 import tempfile
@@ -40,7 +41,9 @@ with tempfile.TemporaryDirectory() as tmp:
         app.pages["power"]._parent_canvas.yview_moveto(1)
         app.update_idletasks()
         assert app.own_pull.winfo_exists()
+        assert "36C GROWTH" in app.direct_previous_button.cget("text")
         print("Verified scrollable page construction and resizing at three window sizes without game attachment.")
     finally:
         app.destroy()
+        gc.collect()
         faulthandler.cancel_dump_traceback_later()

@@ -4,9 +4,36 @@ import json
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 ALLIANCE_ID = "0beb659cf5274a96952d91401ae41698"
 METRICS = ("power", "playerMaxPower", "buildingPower", "sciencePower", "armyPower", "heroPower", "tankPower", "migratePower", "armyKill")
+
+def game_sunday(timestamp: str) -> bool:
+    at = datetime.fromisoformat(timestamp.replace("Z", "+00:00")).astimezone(timezone.utc)
+    return (at - timedelta(hours=26)).weekday() == 6
+
+
+def is_36c_sync_endpoint(endpoint: str) -> bool:
+    parsed = urlsplit(endpoint)
+    return parsed.scheme == "https" and parsed.netloc == "36c.state261.app" and parsed.path == "/api/sync" and not (parsed.query or parsed.fragment)
+
+
+def cloud_roster(snapshot: dict) -> dict:
+    on_sunday = game_sunday(snapshot["rosterObservedAt"])
+    return {
+        "dataset": "own_alliance_roster",
+        "schemaVersion": 1,
+        "source": "al.rank",
+        "allianceId": snapshot["configuredAllianceId"],
+        "rosterObservedAt": snapshot["rosterObservedAt"],
+        "capturedAt": snapshot["capturedAt"],
+        "members": [
+            {"uid": row["uid"], "name": row["name"],
+             "metrics": row["metrics"] if on_sunday and not row["membershipMismatch"] else {}}
+            for row in snapshot["members"]
+        ],
+    }
 
 def metric(value: Any) -> int | None:
     if isinstance(value, bool) or value is None or value == "":

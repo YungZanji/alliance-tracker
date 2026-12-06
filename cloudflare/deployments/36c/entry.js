@@ -3,14 +3,13 @@ import { reconcileTerminal, filterResetRanks } from './terminal-duel.js';
 import { handleLifetimeContribution } from './lifetime-contribution.js';
 import { handleLeague } from './catalog-power.js';
 import { handleMemberPins } from './member-pins.mjs';
+import { allianceId as ALLIANCE_ID, deniedSession, rosterDatabase, rosterResponse, rosterSummary, syncRoster } from './roster-access.mjs';
 import portal from './src/scoring-entry-v164.js';
 
 const DUEL_DATASETS = new Set([
   'alliance_duel_season', 'alliance_duel_group', 'alliance_duel_results',
   'alliance_duel_rankings', 'alliance_duel_league_totals'
 ]);
-const ALLIANCE_ID = '0beb659cf5274a96952d91401ae41698';
-
 const memberPortal = {
   async fetch(request, env, ctx) {
     const response = await portal.fetch(request, env, ctx);
@@ -21,15 +20,36 @@ const memberPortal = {
   }
 };
 
+async function withRosterStatus(response, env) {
+  if (!response.ok) return response;
+  const data = await response.json();
+  if (!Array.isArray(data.players) || !data.players.length) return rosterResponse(data);
+  const db = await rosterDatabase(env);
+  const { results } = await db.prepare('SELECT p.public_id FROM current_alliance_members m JOIN players p ON p.uid=m.uid').all();
+  const current = new Set(results.map(row => row.public_id));
+  return rosterResponse({ ...data, players: data.players.map(player => ({ ...player, away: !current.has(player.publicId) })) });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname.startsWith('/api/') && !['/api/sync','/api/health','/api/auth/login','/api/auth/logout','/api/auth/guest-login'].includes(url.pathname) &&
+        await deniedSession(request, env)) return rosterResponse({ ok:false,error:'This account cannot access the tracker.' },401);
     if (env.LOCAL_36C_DEV !== '1') {
       const memberResponse = handleMemberPins(request, env, ctx, memberPortal, url.pathname);
       if (memberResponse) return memberResponse;
     }
     if (['/api/power','/api/admin/power'].includes(url.pathname)) return power(request,env,ctx,portal);
-    if (url.pathname === '/api/duel/lifetime-contribution' && request.method === 'GET') return handleLifetimeContribution(request,env,ctx,portal);
+    if (url.pathname === '/api/duel/lifetime-contribution' && request.method === 'GET') {
+      return withRosterStatus(await handleLifetimeContribution(request,env,ctx,portal),env);
+    }
+    if (url.pathname === '/api/duel' && request.method === 'GET') return withRosterStatus(await portal.fetch(request,env,ctx),env);
+    if (url.pathname === '/api/admin/summary' && request.method === 'GET') {
+      const response = await portal.fetch(request,env,ctx);
+      if (!response.ok) return response;
+      const data = await response.json();
+      return rosterResponse({ ...data, summary: { ...data.summary, ...await rosterSummary(env) } });
+    }
     if (url.pathname === '/api/duel/league' && request.method === 'GET') return handleLeague(request,env,ctx,portal);
     if (url.pathname === '/api/duel/league-power') return Response.json({ok:false,error:'Migration power lookup is paused.'},{status:410});
     if (['/api/auth/owner-login', '/api/auth/admin-login', '/api/auth/admin-password'].includes(url.pathname)) {
@@ -51,6 +71,9 @@ export default {
       const token = body?.uploadToken || request.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
       if (token !== env.UPLOAD_TOKEN_36C) return Response.json({ ok: false, error: 'Invalid upload token.' }, { status: 401 });
       const snapshots = body?.snapshots;
+      if (Array.isArray(snapshots) && snapshots.length === 1 && snapshots[0]?.dataset === 'own_alliance_roster') {
+        return syncRoster(env,snapshots[0]);
+      }
       const terminalSnapshots = Array.isArray(snapshots) ? structuredClone(snapshots) : [];
       const rows = Array.isArray(snapshots) ? snapshots.flatMap(s => s?.context?.rankTypeLabel === 'weekly_own_alliance' && Array.isArray(s.rows) ? s.rows : []) : [];
       if (!rows.length || !snapshots.every(s => DUEL_DATASETS.has(s?.dataset)) ||

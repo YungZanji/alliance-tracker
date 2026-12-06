@@ -143,6 +143,7 @@ fs.writeFileSync(htmlPath, html);
 fs.cpSync(path.join(root, 'deployments/36c/migrations'), path.join(out, 'migrations'), { recursive: true });
 fs.copyFileSync(path.join(root, 'deployments/36c/entry.js'), path.join(out, 'entry.js'));
 fs.copyFileSync(path.join(root, 'deployments/36c/member-pins.mjs'), path.join(out, 'member-pins.mjs'));
+fs.copyFileSync(path.join(root, 'deployments/36c/roster-access.mjs'), path.join(out, 'roster-access.mjs'));
 configureMemberAccess(root, out, { invitations: !local || process.argv.includes('--snapshot'), allowBlankPin: !local });
 fs.copyFileSync(path.join(root, 'deployments/36c/catalog-power.js'), path.join(out, 'catalog-power.js'));
 fs.copyFileSync(path.join(root,'deployments/36c/terminal-duel.js'),path.join(out,'terminal-duel.js'));

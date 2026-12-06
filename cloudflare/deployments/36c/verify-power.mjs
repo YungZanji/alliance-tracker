@@ -5,7 +5,8 @@ import {power,pairs,tier} from './power.js';
 import {trendChart,weeklyPoints} from './power-page.js';
 const sqlite=new DatabaseSync(':memory:');
 sqlite.exec(readFileSync(new URL('./migrations/0005_power.sql',import.meta.url),'utf8'));
-sqlite.exec("CREATE TABLE players(uid TEXT,public_id TEXT); INSERT INTO players VALUES('1','p1'),('2','p2');");
+sqlite.exec("CREATE TABLE players(uid TEXT,public_id TEXT,is_admin INTEGER); CREATE TABLE auth_sessions(uid TEXT); INSERT INTO players VALUES('1','p1',0),('2','p2',0);");
+sqlite.exec(readFileSync(new URL('./migrations/0008_roster_access.sql',import.meta.url),'utf8'));
 const db={
  prepare(sql,...values){const q=sqlite.prepare(sql);return {bind:(...next)=>db.prepare(sql,...next),all:()=>({results:q.all(...values)}),first:()=>q.get(...values),run:()=>q.run(...values)};},
  async batch(jobs){sqlite.exec('BEGIN');try{jobs.forEach(j=>j.run());sqlite.exec('COMMIT');}catch(e){sqlite.exec('ROLLBACK');throw e;}}
@@ -36,6 +37,7 @@ assert.deepEqual(data.own.map(x=>x.metrics.armyKill),[20,10]);
 assert.deepEqual([tier(270000001),tier(270000000),tier(160000000),tier(60000000)],['Elite','Advanced','Intermediate','Regular']);
 const nearby={date:'2026-11-22T20:00:00Z',metrics:{armyKill:25}};
 assert.deepEqual(weeklyPoints([...data.trend,nearby],'armyKill').map(p=>p.metrics.armyKill),[10,25]);
+assert.deepEqual(weeklyPoints([nearby,{date:'2026-11-23T20:00:00Z',gameSunday:'2026-11-22',metrics:{armyKill:30}}],'armyKill').map(p=>p.metrics.armyKill),[30]);
 assert.match(trendChart([...data.trend,nearby],'armyKill'),/<text.*Nov 22/);
 assert.equal(data.trackingSince,'2026-11-07T22:00:00.000Z');
 if(process.argv[2]){

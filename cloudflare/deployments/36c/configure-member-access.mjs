@@ -45,6 +45,10 @@ export function configureMemberAccess(root, out, { invitations, allowBlankPin })
    .replace(adminMount,`${adminMounts}\n    void mountOwnerTools(document.getElementById('main'), state.user);\n    mountAdminSections(document.getElementById('main'));`)
    .replace('  refreshThemeIcon();', '  refreshThemeIcon();\n  mountMemberViewBanner(state.user);')
    .replace('async function logout() {', 'async function logout() {\n  clearMemberView();')
+   .replace("${metric('Players', fmt(s.players), 'UID-enabled roster accounts')}",
+     "${metric('Current 36C members', fmt(s.currentMembers), s.rosterCapturedAt ? 'Roster scanned ' + when(s.rosterCapturedAt) : 'Approved roster · awaiting a live roster sync')}\n        ${metric('Active member accounts', fmt(s.activeMemberAccounts), 'Current members with sign-in access')}")
+   .replaceAll('<strong>${esc(row.name)}</strong><small>${esc(row.allianceAbbr)} · S${fmt(row.serverId)}</small>',
+     '<strong>${esc(row.name)}</strong>${row.away ? \' <span class="badge badge-amber">Away</span>\' : \'\'}<small>${esc(row.allianceAbbr)} · S${fmt(row.serverId)}</small>')
    .replace('System health, login history and participation configuration. Player UIDs are never displayed in this panel.',
      'Manage 36C access, roster, scoring, and history.');
   fs.writeFileSync(appPath,app);

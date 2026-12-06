@@ -18,7 +18,9 @@ export function weeklyPoints(points,key){
   if(!Number.isFinite(value)||!Number.isFinite(time))continue;
   const day=Date.parse(chartDay.format(new Date(time))+'T00:00:00Z');
   const offset=(new Date(day).getUTCDay()+3)%7-3;
-  const week=day-offset*86400000, distance=Math.abs(offset), old=weeks.get(week);
+  const sunday=Date.parse((p.gameSunday||'')+'T00:00:00Z');
+  const official=Number.isFinite(sunday);
+  const week=official?sunday:day-offset*86400000, distance=official?-1:Math.abs(offset), old=weeks.get(week);
   if(!old||distance<old.distance||(distance===old.distance&&time>old.time))weeks.set(week,{p,distance,time});
  }
  return [...weeks.values()].sort((a,b)=>a.time-b.time).map(x=>x.p);
@@ -84,7 +86,7 @@ export async function renderPower(main){
    };
    return;
   }
-  table.innerHTML=data.rows.length?'<table class="responsive-table power-rankings"><thead><tr><th>Rank</th><th>Player</th><th>Tier</th><th class="numeric">Migration Power</th><th class="numeric">Latest Change</th></tr></thead><tbody>'+data.rows.map(r=>'<tr'+(r.isMine&&r.rank!=null?' data-own-rank tabindex="-1"':'')+'><td data-label="Rank" class="rank-cell">'+ (r.rank==null?"—":"#"+num(r.rank)) +'</td><td data-label="Player" class="player-cell"><div class="power-player"><strong>'+esc(r.name)+'</strong></div></td><td class="power-tier-cell">'+(r.tier?'<span class="duel-result-badge power-tier '+r.tier.toLowerCase()+'">'+r.tier+'</span>':'—')+'</td><td data-label="Migration Power" class="numeric">'+num(r.power)+'</td><td data-label="Latest Change" class="numeric">'+ (r.change>0?'<span class="power-rank-up">'+delta(r.change)+'</span>':delta(r.change)) +'</td></tr>').join('')+'</tbody></table>':'<p class="power-range">No approved players yet.</p>';
+  table.innerHTML=data.rows.length?'<table class="responsive-table power-rankings"><thead><tr><th>Rank</th><th>Player</th><th>Tier</th><th class="numeric">Migration Power</th><th class="numeric">Latest Change</th></tr></thead><tbody>'+data.rows.map(r=>'<tr'+(r.isMine&&r.rank!=null?' data-own-rank tabindex="-1"':'')+'><td data-label="Rank" class="rank-cell">'+ (r.rank==null?"—":"#"+num(r.rank)) +'</td><td data-label="Player" class="player-cell"><div class="power-player"><strong>'+esc(r.name)+'</strong>'+(r.away?' <span class="badge badge-amber">Away</span>':'')+'</div></td><td class="power-tier-cell">'+(r.tier?'<span class="duel-result-badge power-tier '+r.tier.toLowerCase()+'">'+r.tier+'</span>':'—')+'</td><td data-label="Migration Power" class="numeric">'+num(r.power)+'</td><td data-label="Latest Change" class="numeric">'+ (r.change>0?'<span class="power-rank-up">'+delta(r.change)+'</span>':delta(r.change)) +'</td></tr>').join('')+'</tbody></table>':'<p class="power-range">No approved players yet.</p>';
  }
  jump.onclick=()=>{
   const row=table.querySelector('[data-own-rank]');

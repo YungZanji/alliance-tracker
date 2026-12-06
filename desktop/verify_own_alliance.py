@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 TEST_NAME="".join(chr(c) for c in [0x73A9,0x5BB6,0x2728])
-from own_alliance import ALLIANCE_ID, roster_members, usable_profile, observation, with_history, write_exports, build_message_plan, import_mining_jsonl
+from own_alliance import ALLIANCE_ID, cloud_roster, game_sunday, is_36c_sync_endpoint, roster_members, usable_profile, observation, with_history, write_exports, build_message_plan, import_mining_jsonl
 
 class OwnAllianceTests(unittest.TestCase):
     def setUp(self):
@@ -58,8 +58,24 @@ class OwnAllianceTests(unittest.TestCase):
         self.assertIn('directDuelQueue.push',text)
         self.assertNotIn('Interceptor.attach',text)
         gui=(Path(__file__).parent/"app_own_alliance_v186.py").read_text()
-        self.assertNotIn('CloudClient',gui)
+        self.assertIn('if is_36c_sync_endpoint(endpoint):',gui)
+        self.assertIn('if self.own_sync_endpoint and reason in',gui)
         self.assertIn('CTkScrollableFrame',gui)
         self.assertIn('self.own_generation+=1',gui)
+
+    def test_growth_reset_and_cloud_payload(self):
+        self.assertFalse(game_sunday("2026-12-07T01:59:59Z"))
+        self.assertTrue(game_sunday("2026-12-07T02:00:00Z"))
+        self.assertTrue(game_sunday("2026-12-08T01:59:59Z"))
+        self.assertFalse(game_sunday("2026-12-08T02:00:00Z"))
+        self.assertTrue(game_sunday("2026-07-06T02:00:00Z"))
+        sunday = cloud_roster({**self.snap(), "rosterObservedAt": "2026-12-07T02:00:00Z"})
+        self.assertEqual(sunday["members"][0]["metrics"]["migratePower"], 10)
+        self.assertNotIn("profile", sunday["members"][0])
+        daily = cloud_roster({**self.snap(), "rosterObservedAt": "2026-12-07T01:59:59Z"})
+        self.assertEqual(daily["members"][0]["metrics"], {})
+        self.assertTrue(is_36c_sync_endpoint("https://36c.state261.app/api/sync"))
+        self.assertFalse(is_36c_sync_endpoint("https://36c.state261.app.evil.test/api/sync"))
+        self.assertFalse(is_36c_sync_endpoint("https://wdz.state305.cc/api/sync"))
 
 if __name__=="__main__":unittest.main()

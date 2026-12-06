@@ -24,6 +24,23 @@ JSON from the issuing tab before leaving it. Issuing and exporting PINs do not
 send messages. Replace an expired invitation with **Reissue PIN**. Use
 **Recovery** for a player who already set a personal PIN.
 
+## Roster access and Sunday Growth
+
+On the Windows capture app, set Cloud Sync to `https://36c.state261.app/api/sync`
+and use **Pull + Sync Duel / 36C Growth**. It verifies and uploads Duel first,
+then reads the current 36C roster. On game Sundays it also reads player Growth
+stats. Each Sunday keeps the latest capture. Game Sunday runs from 7 p.m.
+Sunday to 7 p.m. Monday in Vancouver (02:00 UTC on Monday to 02:00 UTC on
+Tuesday). A Duel ranking or an imported Power file alone does not change access.
+
+Admin Overview separates current members from accounts with sign-in enabled.
+The roster sync pauses access when someone leaves, signs out their open sessions,
+and preserves their PIN and historical scores. They can sign in again when a
+new roster contains them. The **Pause access** and **Restore access** controls
+in **Admin → Member Access** manage a separate manual pause that survives roster
+syncs. New members can be invited from this queue. Their accounts do not start
+with UID-only access.
+
 ## This first stage
 A separate branded build of the latest portal and its schema. WDZ sources,
 deployment workflow, D1 and desktop settings remain unchanged. Public preview is

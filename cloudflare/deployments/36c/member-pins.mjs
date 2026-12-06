@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { handleOwnerLogin, signInOwnerWithVerifiedPin, verifyPassword } from './src/scoring-entry-v161.js';
+import { memberCanAccess, rosterDatabase } from './roster-access.mjs';
 
 const demoUid = '3600000000000001';
 const adminPath = '/api/admin/member-pins';
@@ -71,16 +72,16 @@ function reserveAttempt(db, scope, now, limit) {
     .bind(scope, now, cutoff, cutoff, cutoff, limit).first();
 }
 
-const rosterSql = `SELECT p.uid,p.public_id,r.name,p.alliance_id,p.alliance_abbr,p.alliance_name,
-  p.server_id,p.country,p.first_seen_at,p.last_seen_at FROM power_roster r JOIN players p ON p.uid=r.uid
-  WHERE r.status='member' AND p.alliance_abbr='36C' AND p.is_admin=0`;
+const rosterSql = `SELECT p.uid,p.public_id,COALESCE(r.name,p.current_name) AS name,p.alliance_id,p.alliance_abbr,p.alliance_name,
+  p.server_id,p.country,p.first_seen_at,p.last_seen_at,(m.uid IS NOT NULL) AS current,
+  COALESCE(r.status,'member') AS roster_status
+  FROM players p LEFT JOIN power_roster r ON r.uid=p.uid LEFT JOIN current_alliance_members m ON m.uid=p.uid
+  WHERE p.is_admin=0 AND (p.alliance_abbr='36C' OR m.uid IS NOT NULL OR r.uid IS NOT NULL)`;
 
-function rosterDatabase(env) {
-  return env.SNAPSHOT_DB ?? env.DB;
-}
-
-function memberFor(env, uid) {
-  return rosterDatabase(env).prepare(`${rosterSql} AND r.uid=?`).bind(uid).first();
+async function memberFor(env, uid) {
+  if (!await memberCanAccess(env, uid)) return null;
+  const db = await rosterDatabase(env);
+  return db.prepare(`${rosterSql} AND p.uid=? AND COALESCE(r.status,'member')<>'farm'`).bind(uid).first();
 }
 
 function clearAttempts(db, uid) {
@@ -167,6 +168,7 @@ async function login(request, env, ctx, tracker) {
     WHERE p.uid=? AND p.is_admin=1 AND p.login_enabled=1
   `).bind(uid).first();
   if (owner) return loginOwner(request, env, ctx, owner, pin, rawPin);
+  if (!await memberCanAccess(env,uid)) return invalidLogin();
 
   const [saved, invite] = await Promise.all([
     db.prepare('SELECT salt,digest,version FROM local_member_pins WHERE uid=?').bind(uid).first(),
@@ -301,14 +303,22 @@ async function setPin(request, env, ctx, tracker) {
 }
 
 async function listMembers(env) {
-  const [roster, members, invites] = await Promise.all([
-    rosterDatabase(env).prepare(`${rosterSql} AND r.uid<>? ORDER BY r.name COLLATE NOCASE,r.uid`).bind(demoUid).all(),
+  const rosterDb = await rosterDatabase(env);
+  const [roster, members, invites, pauses, enabled] = await Promise.all([
+    rosterDb.prepare(`${rosterSql} AND p.uid<>? ORDER BY name COLLATE NOCASE,p.uid`).bind(demoUid).all(),
     env.DB.prepare('SELECT uid FROM local_member_pins WHERE digest IS NOT NULL').all(),
-    env.DB.prepare('SELECT uid,version,purpose,expires_at,sent_at,used_at FROM local_member_invites').all()
+    env.DB.prepare('SELECT uid,version,purpose,expires_at,sent_at,used_at FROM local_member_invites').all(),
+    env.DB.prepare('SELECT uid FROM member_access_pauses').all(),
+    env.DB.prepare('SELECT uid FROM players WHERE login_enabled=1 AND is_admin=0').all()
   ]);
   const activated = new Set(members.results.map(row => row.uid));
   const byUid = new Map(invites.results.map(row => [row.uid, row]));
-  return roster.results.map(({ uid, name }) => ({ uid, name, activated: activated.has(uid), invite: byUid.get(uid) ?? null }));
+  const paused = new Set(pauses.results.map(row => row.uid));
+  const login = new Set(enabled.results.map(row => row.uid));
+  return roster.results.filter(row => validUid(row.uid)).map(({ uid, name, current, roster_status: status }) => ({
+    uid,name,current:Boolean(current),paused:paused.has(uid),farm:status==='farm',
+    enabled:login.has(uid),activated:activated.has(uid),invite:byUid.get(uid) ?? null
+  }));
 }
 
 async function issueInvites(env, targets, purpose, previousVersion = null) {
@@ -373,11 +383,25 @@ async function manage(request, env, ctx, tracker) {
       if ([...group].some(uid => !eligible.has(uid))) return fail('Refresh the group. It includes a player outside the approved roster.', 409);
     }
     const targets = roster.filter(member => (!group || group.has(member.uid)) &&
-      !member.activated && !member.invite);
+      member.current && !member.paused && !member.farm && !member.activated && !member.invite);
     return issueInvites(env, targets, 'invite');
   }
   const uid = clean(body?.uid);
-  if (!validUid(uid) || uid === demoUid || !await memberFor(env, uid)) return fail('Choose an approved 36C roster member.', 404);
+  if (!validUid(uid) || uid === demoUid) return fail('Choose a 36C roster member.', 404);
+  if (body.action === 'pause' || body.action === 'restore') {
+    const roster = await rosterDatabase(env);
+    if (!await roster.prepare(`${rosterSql} AND p.uid=?`).bind(uid).first()) return fail('Choose a 36C roster member.', 404);
+    if (body.action === 'pause') {
+      await env.DB.batch([
+        env.DB.prepare('INSERT INTO member_access_pauses(uid,paused_at) VALUES(?,?) ON CONFLICT(uid) DO NOTHING').bind(uid,new Date().toISOString()),
+        env.DB.prepare('DELETE FROM auth_sessions WHERE uid=?').bind(uid)
+      ]);
+    } else {
+      await env.DB.prepare('DELETE FROM member_access_pauses WHERE uid=?').bind(uid).run();
+    }
+    return json({ok:true});
+  }
+  if (!await memberFor(env, uid)) return fail('Choose a current member whose access is available.', 404);
   if (body.action === 'mark-sent') {
     const result = await env.DB.prepare(`UPDATE local_member_invites SET sent_at=?
       WHERE uid=? AND version=? AND pin_key IS NOT NULL AND expires_at>?`)

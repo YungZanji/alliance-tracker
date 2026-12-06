@@ -10,11 +10,12 @@ import customtkinter as ctk
 from app import Colors
 from app_direct_glory_v185 import App as PreviousApp
 from capture import decode_response
-from own_alliance import ALLIANCE_ID, METRICS, roster_members, usable_profile, observation, with_history, write_exports, import_mining_jsonl
+from cloud import CloudClient
+from own_alliance import ALLIANCE_ID, METRICS, cloud_roster, game_sunday, is_36c_sync_endpoint, roster_members, usable_profile, observation, with_history, write_exports, import_mining_jsonl
 from utils import APP_DATA_DIR, SESSIONS_DIR, utc_now
 
 class App(PreviousApp):
-    """Own-alliance requests/export only. Never uploads power or sends messages."""
+    """Validated alliance capture and the 36C roster and Growth sync."""
     def page(self, key: str, title: str, subtitle: str) -> Any:
         page = ctk.CTkScrollableFrame(self.content, fg_color="transparent")
         # Native scrollbar.set does not call update_idletasks recursively as
@@ -46,9 +47,11 @@ class App(PreviousApp):
 
     def __init__(self) -> None:
         self.own_active=False
+        self.own_cloud_busy=False
         self.own_generation=0
         super().__init__()
-        self.title("Alliance Tracker 1.8.6 · Local Alliance Power")
+        self.title("Alliance Tracker 1.8.7 · 36C Roster & Growth")
+        self.direct_previous_button.configure(text="PULL + SYNC DUEL / 36C GROWTH")
         panel=ctk.CTkFrame(self.pages["overview"],fg_color=Colors.PANEL)
         panel.pack(fill="x",pady=(0,14),before=self.overview_log)
         opener=ctk.CTkButton(panel,text="ALLIANCE POWER / ROSTER · LOCAL ONLY",command=lambda:self.show("power"))
@@ -71,16 +74,32 @@ class App(PreviousApp):
         self.own_report.configure(state="disabled")
         self._own_load_latest()
 
-    def _own_start(self) -> None:
-        if self.session_id or self.direct_duel_active or self.own_active:
+    def _direct_sync_done(self, session_id: str, result: dict[str, Any], marked: int) -> None:
+        super()._direct_sync_done(session_id, result, marked)
+        endpoint = str(self.config.values.get("cloudEndpoint") or "").strip()
+        if is_36c_sync_endpoint(endpoint):
+            self._set_direct_status("Duel synced. Reading the current 36C roster and Sunday Growth when due.", Colors.ACCENT)
+            self._own_start(sync_endpoint=endpoint)
+
+    def _start_pull_and_sync(self) -> None:
+        if self.own_active or self.own_cloud_busy:
+            self._set_direct_status("Wait for the 36C roster sync to finish.", Colors.MUTED)
+            return
+        super()._start_pull_and_sync()
+
+    def _own_start(self, sync_endpoint: str | None = None) -> None:
+        if self.session_id or self.direct_duel_active or self.own_active or self.own_cloud_busy:
             self.own_status.configure(text="Another capture is active. Finish it first.")
             return
-        aid=self.own_alliance_entry.get().strip()
+        aid=ALLIANCE_ID if sync_endpoint else self.own_alliance_entry.get().strip()
         if not re.fullmatch(r"[a-fA-F0-9]{32}",aid):
             self.own_status.configure(text="Enter an exact 32-character alliance ID.")
             return
-        self.config.values["configuredAllianceId"]=aid
-        self.config.save()
+        if not sync_endpoint:
+            self.config.values["configuredAllianceId"]=aid
+            self.config.save()
+        self.own_sync_endpoint=sync_endpoint
+        self.own_sync_token=str(self.config.values.get("uploadToken") or "").strip()
         self.own_generation+=1
         self.own_active=True
         self.own_retry_pass=False
@@ -133,6 +152,9 @@ class App(PreviousApp):
                 raise RuntimeError("Capture stopped or detached.")
             elif self.own_phase=="roster":
                 if self.own_roster is not None:
+                    if self.own_sync_endpoint and not game_sunday(self.own_roster_at):
+                        self._own_finish("Roster ready")
+                        return
                     self.own_remaining=[m["uid"] for m in self.own_members]
                     self.own_phase="profiles"
                     self._own_batch()
@@ -216,6 +238,7 @@ class App(PreviousApp):
         self.own_active=False
         self.own_generation+=1
         sid=getattr(self,"own_session","")
+        cloud_payload=None
         self.own_status.configure(text=reason)
         try:
             script=self.capture.state.script
@@ -241,6 +264,8 @@ class App(PreviousApp):
                     write_exports(SESSIONS_DIR/sid/"power",snapshot,self.own_profiles,self.own_roster)
                     (history/(sid+".json")).write_text(json.dumps(snapshot,ensure_ascii=False),encoding="utf-8")
                     self._own_display(snapshot)
+                    if self.own_sync_endpoint and reason in {"Roster ready", "Profile requests finished"}:
+                        cloud_payload=cloud_roster(snapshot)
                 self.store.stop_session(sid)
                 package=self.store.package(sid)
                 self.own_status.configure(text=f"{reason}. Local ZIP: {package}")
@@ -253,6 +278,40 @@ class App(PreviousApp):
             self.capture.capture_all_responses=False
             self.own_pull.configure(state="normal")
             self._set_direct_buttons(True)
+        if cloud_payload:
+            self._own_publish(cloud_payload)
+        elif self.own_sync_endpoint:
+            self._set_direct_status("Duel synced. Roster and Growth were not uploaded: "+reason, Colors.DANGER)
+
+    def _own_publish(self, payload: dict) -> None:
+        endpoint, token = self.own_sync_endpoint, self.own_sync_token
+        self.own_cloud_busy=True
+        self.own_pull.configure(state="disabled")
+        self._set_direct_buttons(False)
+
+        def finish(message: str, ok: bool) -> None:
+            self.own_cloud_busy=False
+            self.own_pull.configure(state="normal")
+            self._set_direct_buttons(True)
+            self.own_status.configure(text=message)
+            self._set_direct_status(message, Colors.SUCCESS if ok else Colors.DANGER)
+            self._append_direct_summary([message])
+
+        def upload() -> None:
+            try:
+                result=CloudClient(endpoint, token).upload([payload])
+                if result.get("rosterUpdated"):
+                    detail=f"{result['rosterCount']} roster members synced."
+                else:
+                    detail=result.get("reason") or "The roster is already current."
+                if result.get("gameSunday"):
+                    detail += (" Sunday Growth updated." if result.get("growthUpdated") else
+                               " Sunday Growth was unchanged; a newer or usable capture is needed.")
+                self.after(0,lambda message="Duel synced. "+detail:finish(message,True))
+            except Exception as exc:
+                self.after(0,lambda message=f"Duel synced. Roster/Growth upload failed; the capture is saved locally: {exc}":finish(message,False))
+
+        threading.Thread(target=upload,daemon=True).start()
 
     def _own_load_latest(self) -> None:
         aid=self.own_alliance_entry.get().strip()
