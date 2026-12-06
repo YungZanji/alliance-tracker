@@ -289,9 +289,9 @@ async function setPin(request, env, ctx, tracker) {
     db.prepare(`DELETE FROM auth_sessions WHERE uid=? AND EXISTS(
       SELECT 1 FROM local_member_invites WHERE ${activeClaim})
       AND EXISTS(SELECT 1 FROM local_member_pins WHERE uid=? AND version=?)`).bind(uid, ...claim, uid, version),
-    db.prepare(`UPDATE local_member_invites SET pin_key=NULL,used_at=?,claim_hash=NULL,claim_expires_at=NULL
+    db.prepare(`UPDATE local_member_invites SET pin_key=NULL,used_at=?,sent_at=COALESCE(sent_at,?),claim_hash=NULL,claim_expires_at=NULL
       WHERE ${activeClaim} AND EXISTS(SELECT 1 FROM local_member_pins WHERE uid=? AND version=?)`)
-      .bind(finish, ...claim, uid, version)
+      .bind(finish, finish, ...claim, uid, version)
   ]);
   if (!consumed.meta.changes) return invalidSetup();
   return forwardLogin(request, env, ctx, tracker, uid, version);
@@ -379,7 +379,20 @@ async function manage(request, env, ctx, tracker) {
   if (request.method === 'GET') return json({ members: await listMembers(env), rosterCapturedAt: scan?.captured_at ?? null });
   if (request.method !== 'POST' || !sameOrigin(request)) return fail('Request is not allowed.', 403);
 
-  const body = await readFields(request, 4096);
+  const body = await readFields(request, 16384);
+  if (body?.action === 'mark-group-sent') {
+    const { invitations } = body;
+    if (!Array.isArray(invitations) || invitations.length < 1 || invitations.length > 100 ||
+        invitations.some(row => !validUid(clean(row?.uid)) || !clean(row?.version) || row.version.length > 64) ||
+        new Set(invitations.map(row => clean(row.uid))).size !== invitations.length) {
+      return fail('Select up to 100 invitations to mark as sent.', 400);
+    }
+    const update = env.DB.prepare(`UPDATE local_member_invites SET sent_at=COALESCE(used_at,?)
+      WHERE uid=? AND version=? AND purpose='invite' AND sent_at IS NULL`);
+    const now = Date.now();
+    const result = await env.DB.batch(invitations.map(row => update.bind(now, clean(row.uid), clean(row.version))));
+    return json({ ok: true, updated: result.reduce((count, row) => count + row.meta.changes, 0) });
+  }
   const issuanceActions = ['issue-all', 'issue-group', 'issue', 'reissue', 'recover', 'load-pins'];
   if (issuanceActions.includes(body?.action) && !scan) {
     return fail('Run Pull + Sync Duel / 36C Growth and wait for the roster upload before managing PINs.', 409);
@@ -429,13 +442,13 @@ async function manage(request, env, ctx, tracker) {
     }
     return json({ok:true});
   }
-  if (!await memberFor(env, uid)) return fail('Choose a current member whose access is available.', 404);
   if (body.action === 'mark-sent') {
-    const result = await env.DB.prepare(`UPDATE local_member_invites SET sent_at=?
-      WHERE uid=? AND version=? AND pin_key IS NOT NULL AND expires_at>?`)
-      .bind(Date.now(), uid, clean(body.version), Date.now()).run();
-    return result.meta.changes ? json({ ok: true }) : fail('This PIN has already been replaced, used, or expired.', 409);
+    const result = await env.DB.prepare(`UPDATE local_member_invites SET sent_at=COALESCE(sent_at,used_at,?)
+      WHERE uid=? AND version=?`)
+      .bind(Date.now(), uid, clean(body.version)).run();
+    return result.meta.changes ? json({ ok: true }) : fail('This invitation was replaced. Refresh the queue.', 409);
   }
+  if (!await memberFor(env, uid)) return fail('Choose a current member whose access is available.', 404);
   const activated = await env.DB.prepare('SELECT 1 FROM local_member_pins WHERE uid=? AND digest IS NOT NULL').bind(uid).first();
   if (body.action === 'issue' && !activated) {
     const existing = await env.DB.prepare('SELECT 1 FROM local_member_invites WHERE uid=?').bind(uid).first();

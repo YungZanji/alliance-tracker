@@ -19,8 +19,7 @@ const isOpen = invite => Boolean(invite && !invite.used_at && invite.expires_at 
 const deliveryLabels = {
   unissued: 'Not issued',
   unsent: 'Not marked sent',
-  sent: 'Marked sent',
-  unavailable: 'History unavailable'
+  sent: 'Sent'
 };
 const pinLabels = { unissued: '—', active: 'Active', expired: 'Expired', activated: 'Activated' };
 const canInvite = member => member.current && !member.paused && !member.farm;
@@ -28,10 +27,9 @@ const canSelect = member => canInvite(member) && !member.activated;
 
 function invitationState(member) {
   const invite = member.invite?.purpose === 'invite' ? member.invite : null;
-  const delivery = invite
-    ? invite.sent_at ? 'sent' : 'unsent'
-    : member.activated || member.invite ? 'unavailable' : 'unissued';
-  const pin = member.activated ? 'activated' : isOpen(invite) ? 'active' : member.invite ? 'expired' : 'unissued';
+  const delivery = member.activated || invite?.used_at || invite?.sent_at ? 'sent'
+    : invite ? 'unsent' : 'unissued';
+  const pin = member.activated || invite?.used_at ? 'activated' : isOpen(invite) ? 'active' : member.invite ? 'expired' : 'unissued';
   return { delivery, pin, invite };
 }
 
@@ -54,10 +52,10 @@ function statusBadge(label, status, timestamp, detail) {
 function statusLabel(member) {
   if (isOpen(member.invite)) {
     if (member.invite.purpose === 'recovery') return member.invite.sent_at ? 'Recovery sent' : 'Recovery ready';
-    return member.invite.sent_at ? 'Sent' : 'Ready to send';
+    return member.invite.sent_at ? 'Sent' : 'Active';
   }
   if (member.activated) return member.invite?.purpose === 'recovery' && !member.invite.used_at ? 'Recovery expired' : 'Activated';
-  return member.invite ? 'Expired' : 'Not issued';
+  return member.invite ? 'Needs reissue' : 'Not issued';
 }
 
 function instructions(member, recovery) {
@@ -109,8 +107,7 @@ export async function mountMemberPinAdmin(main) {
         <div><dt>Ready to send</dt><dd data-total-ready>0</dd></div>
         <div><dt>Available to reload</dt><dd data-total-reload>0</dd></div>
         <div><dt>Needs reissue</dt><dd data-total-reissue>0</dd></div>
-        <div><dt>Marked sent</dt><dd data-total-sent>0</dd></div>
-        <div><dt>Expired</dt><dd data-total-expired>0</dd></div>
+        <div><dt>Sent</dt><dd data-total-sent>0</dd></div>
         <div><dt>Activated</dt><dd data-total-activated>0</dd></div>
       </dl>
       <div class="member-invite-filters">
@@ -120,7 +117,7 @@ export async function mountMemberPinAdmin(main) {
             <option value="">All delivery</option>
             <option value="unissued">Not issued</option>
             <option value="unsent">Not marked sent</option>
-            <option value="sent">Marked sent</option>
+            <option value="sent">Sent</option>
           </select>
         </div>
         <div class="field"><label for="member-pin-validity">Temporary PIN</label>
@@ -154,6 +151,7 @@ export async function mountMemberPinAdmin(main) {
       <p data-group-status></p>
       <div class="toolbar">
         <button class="btn btn-primary" type="button" data-generate disabled>Generate temporary PINs</button>
+        <button class="btn btn-secondary" type="button" data-mark-selected-sent disabled>Mark selected as sent</button>
         <button class="btn btn-secondary" type="button" data-export disabled>Export Message Lab JSON</button>
       </div>
       <p data-confirm hidden><span data-confirm-copy></span>
@@ -190,8 +188,8 @@ export async function mountMemberPinAdmin(main) {
   const accessFilter = panel.querySelector('#member-pin-access');
   const select = panel.querySelector('#member-pin-player');
   const controls = Object.fromEntries(['overview','refresh-roster','load-pins','batch','confirm','confirm-copy','generate','generate-confirm','generate-cancel',
-    'export','group-list','group-status','select-shown','select-not-issued','clear-group','member-status','member-actions',
-    'total-unissued','total-ready','total-reload','total-reissue','total-sent','total-expired','total-activated','access-action',
+    'export','mark-selected-sent','group-list','group-status','select-shown','select-not-issued','clear-group','member-status','member-actions',
+    'total-unissued','total-ready','total-reload','total-reissue','total-sent','total-activated','access-action',
     'reissue-confirm','reissue-now','reissue-cancel',
     'issue','copy-instructions','copy-link','copy-uid','copy-pin','mark-sent','manual-copy','pin-status'].map(name => [name, panel.querySelector(`[data-${name}]`)]));
   const modeButtons = [...panel.querySelectorAll('[data-mode]')];
@@ -209,9 +207,9 @@ export async function mountMemberPinAdmin(main) {
   function invitationLabel(member) {
     if (!isOpen(member.invite) || member.invite.sent_at) return statusLabel(member);
     if (!canInvite(member)) return 'Access unavailable';
-    if (availablePin(member)) return statusLabel(member);
+    if (availablePin(member)) return member.activated ? 'Recovery ready' : 'Ready to send';
     if (canReload(member)) return 'Available to reload';
-    return member.activated ? 'Issue replacement recovery PIN' : 'Needs reissue';
+    return member.activated ? 'Recovery active; PIN unavailable here' : 'Active; PIN unavailable here';
   }
   async function refreshRoster() {
     ({ members, rosterCapturedAt } = await request());
@@ -247,6 +245,9 @@ export async function mountMemberPinAdmin(main) {
       code && code.version === invite.version && /^\d{6}$/.test(code.pin) ? [{ member, pin: code.pin }] : [];
   });
 
+  const selectedUnsent = () => members.filter(member => group.has(member.uid) &&
+    member.invite?.purpose === 'invite' && invitationState(member).delivery === 'unsent');
+
   function renderGroupStatus() {
     const ready = exportable().length;
     const pending = pendingMembers().length;
@@ -256,23 +257,23 @@ export async function mountMemberPinAdmin(main) {
     controls['confirm-copy'].textContent = `Generate temporary PINs for ${pending} ${pending === 1 ? 'member' : 'members'}? The five-day window starts now.`;
     controls.generate.disabled = busy || !pending;
     controls.export.disabled = busy || !ready;
+    controls['mark-selected-sent'].disabled = busy || !selectedUnsent().length;
     controls['select-shown'].disabled = busy || !matches.some(canSelect);
     controls['select-not-issued'].disabled = busy || !matches.some(notIssued);
     controls['clear-group'].disabled = busy || !group.size;
   }
 
   function renderGroupList() {
-    const totals = { unissued: 0, ready: 0, reload: 0, reissue: 0, sent: 0, expired: 0, activated: 0 };
+    const totals = { unissued: 0, ready: 0, reload: 0, reissue: 0, sent: 0, activated: 0 };
     for (const member of members) {
       const { delivery, pin } = invitationState(member);
       if (notIssued(member)) totals.unissued++;
       if (canSelect(member) && delivery === 'unsent' && pin === 'active') {
         if (availablePin(member)) totals.ready++;
         else if (canReload(member)) totals.reload++;
-        else totals.reissue++;
       }
       if (delivery === 'sent') totals.sent++;
-      if (pin === 'expired') totals.expired++;
+      if (pin === 'expired' && canSelect(member)) totals.reissue++;
       if (pin === 'activated') totals.activated++;
     }
     for (const [key, count] of Object.entries(totals)) controls[`total-${key}`].textContent = count;
@@ -308,8 +309,9 @@ export async function mountMemberPinAdmin(main) {
       cell.append(access);
       const { delivery, pin, invite } = invitationState(member);
       const timestamp = pin === 'activated' ? invite?.used_at : invite?.expires_at;
-      row.append(cell, statusBadge(delivery === 'unsent' && pin === 'active' ? invitationLabel(member) : deliveryLabels[delivery], delivery, invite?.sent_at, ''),
-        statusBadge(pinLabels[pin], pin, timestamp, pin === 'active' ? 'Until ' : ''));
+      const pinLabel = pin === 'expired' ? 'Needs reissue' : pinLabels[pin];
+      row.append(cell, statusBadge(deliveryLabels[delivery], delivery, invite?.sent_at ?? invite?.used_at, ''),
+        statusBadge(pinLabel, pin, timestamp, pin === 'active' ? 'Until ' : ''));
       return row;
     });
     if (!rows.length) {
@@ -347,7 +349,7 @@ export async function mountMemberPinAdmin(main) {
     controls['copy-uid'].disabled = busy || !active || recovery;
     controls['copy-pin'].textContent = recovery ? 'Copy recovery PIN' : 'Copy temporary PIN';
     controls['copy-pin'].disabled = busy || !active || !code || code.version !== member.invite.version;
-    controls['mark-sent'].disabled = busy || !active || Boolean(member.invite.sent_at);
+    controls['mark-sent'].disabled = busy || !member?.invite || member.invite.purpose !== mode || Boolean(member.invite.sent_at || member.invite.used_at);
   }
 
   function render() {
@@ -362,7 +364,7 @@ export async function mountMemberPinAdmin(main) {
     controls.overview.textContent = rosterCapturedAt
       ? 'Roster imported ' + localDate.format(new Date(rosterCapturedAt)) + '. ' +
         members.filter(member => member.current).length + ' in alliance. ' +
-        (mode === 'invite' ? 'Run the combined Duel sync and refresh here before issuing a new group.' : 'Recovery PINs expire after 24 hours.')
+        (mode === 'invite' ? 'Mark delivery after sending. Activation also counts as sent.' : 'Recovery PINs expire after 24 hours.')
       : 'Run Pull + Sync Duel / 36C Growth and wait for the roster upload. PIN issuance requires an imported roster.';
     controls['refresh-roster'].disabled = busy;
     controls['load-pins'].disabled = busy || !rosterCapturedAt || !members.some(canReload);
@@ -383,6 +385,7 @@ export async function mountMemberPinAdmin(main) {
       show(body.action === 'pause' ? 'Account access paused.' :
         body.action === 'restore' ? 'Manual pause removed. Access follows the roster.' :
         body.action === 'mark-sent' ? 'Marked as sent.' :
+        body.action === 'mark-group-sent' ? `Marked ${result.updated} as sent.` :
         result.issued?.length ? `${result.issued.length} PIN${result.issued.length === 1 ? '' : 's'} ${body.action === 'load-pins' ? 'reloaded' : 'issued'}. Copy individual messages or export the invitation group.` :
           body.action === 'load-pins' ? 'No additional unsent PINs are available to reload.' :
           'No PINs were issued. Check the member’s current status.');
@@ -497,6 +500,10 @@ export async function mountMemberPinAdmin(main) {
   controls['generate-cancel'].addEventListener('click', () => { controls.confirm.hidden = true; });
   controls['generate-confirm'].addEventListener('click', () => change(group.size ? { action: 'issue-group', uids: [...group] } : { action: 'issue-all' }));
   controls.export.addEventListener('click', exportInvitations);
+  controls['mark-selected-sent'].addEventListener('click', () => {
+    const invitations = selectedUnsent().map(({ uid, invite }) => ({ uid, version: invite.version }));
+    if (invitations.length && !busy) change({ action: 'mark-group-sent', invitations });
+  });
   controls.issue.addEventListener('click', () => {
     const member = selected();
     if (!member || busy) return;
@@ -514,7 +521,7 @@ export async function mountMemberPinAdmin(main) {
   });
   controls['mark-sent'].addEventListener('click', () => {
     const member = selected();
-    if (isOpen(member?.invite)) change({ action: 'mark-sent', uid: member.uid, version: member.invite.version });
+    if (member?.invite && !member.invite.sent_at && !member.invite.used_at) change({ action: 'mark-sent', uid: member.uid, version: member.invite.version });
   });
   controls['access-action'].addEventListener('click', () => {
     const member = selected();
