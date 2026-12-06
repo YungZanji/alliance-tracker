@@ -104,7 +104,10 @@ export default {
       if(!response.ok)return response;
       const result=await response.json();
       try { result.terminalReconciliation=await reconcileTerminal(terminalSnapshots,env); }
-      catch { return Response.json({ok:false,error:'Scores uploaded, but final day reconciliation failed. Retrying is safe.'},{status:500}); }
+      catch (error) {
+        console.error('36C final Duel result reconciliation failed', error instanceof Error ? error.message : String(error));
+        return Response.json({ok:false,error:'Scores uploaded, but final day reconciliation failed. Retrying is safe.'},{status:500});
+      }
       const outputHeaders=new Headers(response.headers);outputHeaders.delete('content-length');
       return Response.json(result,{status:response.status,headers:outputHeaders});
     }

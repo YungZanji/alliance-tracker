@@ -1,9 +1,31 @@
-import assert from 'node:assert/strict';import fs from 'node:fs';import {terminalResult,filterResetRanks} from './terminal-duel.js';
+import assert from 'node:assert/strict';import fs from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import {terminalResult,filterResetRanks,reconcileTerminal} from './terminal-duel.js';
 const own={allianceId:'0beb659cf5274a96952d91401ae41698',allianceAbbr:'36C',score:100},opp={allianceId:'opponent',allianceAbbr:'JTB',score:90};
 const rank=(label,rows)=>({dataset:'alliance_duel_rankings',context:{rankTypeLabel:label},rows});
-const snapshots=[rank('weekly_combined',[own,opp]),rank('current_day_combined',[{...own,score:0},{...opp,score:0}]),rank('completed_days',Array.from({length:5},(_,i)=>({...own,dayIndex:i+1}))),{dataset:'alliance_duel_results',capturedAt:'2026-11-29T03:27:37.325Z',context:{weekStartTime:1795399200000},rows:[{dayIndex:6,allianceScore:12399752751,vsAllianceScore:11842737132,isWin:1,mvp:{aid:'opponent'}}]}];
+const snapshots=[rank('weekly_combined',[own,opp]),rank('current_day_combined',[{...own,score:0},{...opp,score:0}]),rank('completed_days',Array.from({length:5},(_,i)=>({...own,dayIndex:i+1}))),{dataset:'alliance_duel_results',capturedAt:'2026-11-29T03:27:37.325Z',sourceHash:'fixture-source',context:{weekStartTime:1795399200000},rows:[{dayIndex:6,allianceScore:12399752751,vsAllianceScore:11842737132,isWin:1,mvp:{aid:'opponent'}}]}];
 assert.equal(terminalResult(snapshots).row.allianceScore,12399752751);
-for(const change of [s=>s[3].context.weekStartTime+=7*86400000,s=>s[1].rows[0].score=1,s=>s[3].rows[0].isWin=0,s=>s[3].rows[0].mvp.aid='unrelated']){const s=structuredClone(snapshots);change(s);assert.equal(terminalResult(s),null);}
+for(const change of [s=>s[3].context.weekStartTime+=7*86400000,s=>s[1].rows[0].score=1,s=>s[3].rows[0].isWin=0,s=>s[3].rows[0].mvp.aid='unrelated',s=>s[3].capturedAt='invalid',s=>delete s[3].sourceHash]){const s=structuredClone(snapshots);change(s);assert.equal(terminalResult(s),null);}
+const desktop=snapshots.map(({capturedAt,sourceHash,...snapshot})=>({...snapshot,captured_at:capturedAt,source_hash:sourceHash}));
+const sqlite=new DatabaseSync(':memory:');
+sqlite.exec(fs.readFileSync(new URL('./migrations/0001_clean_schema.sql',import.meta.url),'utf8'));
+sqlite.exec(`INSERT INTO players(uid,public_id,current_name,first_seen_at,last_seen_at) VALUES('fixture','fixture','Fixture','2026-11-22','2026-11-22');
+  INSERT INTO duel_weekly(cycle_id,cycle_week,week_id,week_start_time,uid,name_at_capture,score_source,captured_at,source_hash,alliance_abbr)
+  VALUES('2026-11-22',1,'week',1795399200000,'fixture','Fixture','fixture','2026-11-28','fixture','36C');
+  INSERT INTO duel_results(cycle_id,cycle_week,week_id,week_start_time,day_index,captured_at,source_hash,opponent_abbr)
+  VALUES('2026-11-22',1,'week',1795399200000,6,'2026-11-29T01:00:00Z','provisional','JTB');`);
+const env={DB:{prepare(query){return {bind(...args){const statement=sqlite.prepare(query);return {
+ first:()=>statement.get(...args),run:()=>({meta:statement.run(...args)})
+};}};}}};
+assert.equal((await reconcileTerminal(desktop,env)).applied,true);
+assert.equal(sqlite.prepare('SELECT source_hash FROM duel_results').get().source_hash,'fixture-source');
+assert.equal(sqlite.prepare('SELECT is_win FROM duel_results').get().is_win,1);
+assert.equal((await reconcileTerminal(desktop,env)).applied,false);
+const older=structuredClone(desktop);
+older[3].captured_at='2026-11-29T03:27:36.325Z';
+older[3].rows[0].allianceScore++;
+assert.equal((await reconcileTerminal(older,env)).applied,false);
+assert.equal(sqlite.prepare('SELECT alliance_score FROM duel_results').get().alliance_score,12399752751);
 const rankSource=fs.readFileSync(new URL('../../.build-36c/public/app-v062.js',import.meta.url),'utf8');assert(rankSource.includes('const allianceRank = fallbackAllianceRank;'));
 const sql=fs.readFileSync(new URL('../../.build-36c/src/scoring-entry-v152.js',import.meta.url),'utf8');assert(sql.includes("WHERE duel_results.outcome_source <> 'validated_terminal_official'"));
 console.log('Verified final result guards and preservation; selected-metric sequential rank rendering.');
