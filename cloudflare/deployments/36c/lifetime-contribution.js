@@ -19,7 +19,7 @@ export async function handleLifetimeContribution(request,env,ctx,portal) {
   try{
     // duel_weekly is an upserted weekly total, not a log of every sync.
     // Sum each stored week once; do not add daily rows or league ranking totals.
-    const result=await env.DB.prepare(`SELECT p.public_id,p.current_name,w.cycle_id,w.cycle_week,SUM(w.score) AS total_points
+    const result=await env.DB.prepare(`SELECT p.public_id,p.current_name,w.cycle_id,w.cycle_week,SUM(w.score) AS total_points,MAX(w.captured_at) AS latest_capture
       FROM duel_weekly w JOIN players p ON p.uid=w.uid
       WHERE w.alliance_id=? AND w.alliance_abbr='36C' AND w.server_id=261 AND w.score>=0
       GROUP BY p.uid,w.cycle_id,w.cycle_week HAVING SUM(w.score)>0`).bind(PRIMARY).all();
@@ -36,6 +36,7 @@ export async function handleLifetimeContribution(request,env,ctx,portal) {
       totals.set(row.public_id, player);
     }
     const weights = { ...defaultWeights, ...Object.fromEntries(weightRows.results.map(row => [row.event_type, row.weight])) };
-    return Response.json(lifetimeStandings([...totals.values()], weights),{headers:{'cache-control':'private, no-store'}});
+    const latestCapture = (result.results || []).reduce((latest, row) => row.latest_capture > latest ? row.latest_capture : latest, "");
+    return Response.json({ ...lifetimeStandings([...totals.values()], weights), latestCapture },{headers:{'cache-control':'private, no-store'}});
   }catch{return Response.json({ok:false,error:'Lifetime Duel standings could not be loaded.'},{status:502});}
 }

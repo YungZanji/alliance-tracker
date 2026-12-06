@@ -92,6 +92,13 @@ fs.copyFileSync(path.join(root, 'deployments/36c/duel-league.js'), path.join(out
 // Feature visibility is scoped to this deployment; source pages and scoring remain intact.
 const appPath = path.join(out,'public/app.js');
 let appText = fs.readFileSync(appPath,'utf8');
+appText = appText.replace('const icons = {', `const icons = {
+  crossedSwords: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0.8 14.1 4.5V14H16.8V16.4H13.25V20.05L14 20.8V22.2L12 23.2 10 22.2V20.8L10.75 20.05V16.4H7.2V14H9.9V4.5Z" transform="rotate(44 12 12)" style="fill:currentColor;stroke:none"/><path d="M12 0.8 14.1 4.5V14H16.8V16.4H13.25V20.05L14 20.8V22.2L12 23.2 10 22.2V20.8L10.75 20.05V16.4H7.2V14H9.9V4.5Z" transform="rotate(-44 12 12)" style="fill:currentColor;stroke:var(--blue-soft);stroke-width:2;paint-order:stroke fill"/></svg>',
+  growthLine: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M7 15l5-5 3 2 5-6m-4 0h4v4"/></svg>',
+  leagueBracket: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h4v6H3m0 4h4v6H3m4-13h5v10H7m5-5h8"/><circle cx="20" cy="12" r="1.5"/></svg>',
+  canyonMap: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Zm6-3v15m6-12v15"/></svg>',`);
+appText = appText.replace("featureCard('duel', 'duel'", "featureCard('duel', 'crossedSwords'");
+
 appText = "import { renderDuelLeague } from './duel-league.js';\n" + appText;
 appText = appText.replace("${navButton('duel', 'Alliance Duel')}","${navButton('duel', 'Alliance Duel')}\n            ${navButton('duel-league', 'Duel League')}");
 appText = appText.replace("function navigate(route, push = true) {", "function navigate(route, push = true) {\n  if (['state-ruler','glory-war','guide'].includes(route)) { route='home'; history.replaceState(null,'','/'); }");
@@ -99,8 +106,8 @@ appText = appText.replace("const allowed = ['home',", "const allowed = ['duel-le
 appText = appText.replace("if (route === 'duel') return renderDuelPage();", "if (route === 'duel-league') return renderDuelLeague(document.getElementById('main'));\n  if (route === 'duel') return renderDuelPage();");
 appText = appText.replace('Alliance Duel today, with State Ruler, Glory War and the combined seasonal participation leaderboard built into the same identity system.', 'Alliance Duel scores, the Duel League opponent path, and the Canyon Clash battle plan in one place.');
 appText = appText.replace("Track Alliance Duel performance now, add State Ruler and Glory War as their game responses are confirmed, and keep a stable player identity through every name change.", "Track Alliance Duel scores, explore the Duel League opponent path, and prepare for Canyon Clash.");
-appText = appText.replace(/(\$\{featureCard\('duel',.*\)\})/, "$1\n        ${featureCard('power', 'duel', 'Power Rankings', 'Player growth', 'Compare your stats across scans.', 'Power', 'amber')}\n        ${featureCard('duel-league', 'duel', 'Duel League', 'Road to the Final', 'See the alliances on our path to the final.', 'League', 'amber')}\n        ${featureCard('canyon', 'ruler', 'Canyon Clash', 'Battle plan', 'Team positions and rotations for every phase.', 'Plan', 'amber')}");
-appText = "import { renderLifetimeLeaderboard } from './lifetime-leaderboard.js?v=2';\n" + appText;
+appText = appText.replace(/(\$\{featureCard\('duel',.*\)\})/, "$1\n        ${featureCard('power', 'growthLine', 'Power Rankings', 'Player growth', 'Compare your stats across scans.', 'Power', 'amber')}\n        ${featureCard('duel-league', 'leagueBracket', 'Duel League', 'Road to the Final', 'See the alliances on our path to the final.', 'League', 'amber')}\n        ${featureCard('canyon', 'canyonMap', 'Canyon Clash', 'Battle plan', 'Team positions and rotations for every phase.', 'Plan', 'amber')}");
+appText = "import { renderLifetimeLeaderboard, compactScoreUpdate } from './lifetime-leaderboard.js?v=3';\n" + appText;
 appText = appText.replace("if (route === 'leaderboards') return renderParticipation();", "if (route === 'leaderboards') return renderLifetimeLeaderboard(document.getElementById('main'));");
 appText = appText.replace("state.participation = await api('/api/participation')", "state.participation = await api('/api/duel/lifetime-contribution')");
 appText = appText.replace("'Combined participation'", "'Lifetime Duel points'");
@@ -118,6 +125,14 @@ appText = appText
   .replace('(summary.weights || []).map(weight', "(summary.weights || []).sort((a, b) => ['alliance_duel', 'state_ruler', 'glory_war'].indexOf(a.eventType) - ['alliance_duel', 'state_ruler', 'glory_war'].indexOf(b.eventType)).map(weight")
   .replace('min="0" max="10" step="0.1" name="${esc(weight.eventType)}" value="${weight.weight}"', 'min="0" max="100" step="0.01" required aria-label="${esc(weight.label)} percent" name="${esc(weight.eventType)}" value="${Math.round(weight.weight * 10000) / 100}"')
   .replace('[key, Number(value)]', '[key, Number(value) / 100]');
+appText = appText.replace("'Live', 'green')}", "compactScoreUpdate(participation.latestCapture), 'green')}")
+  .replace("'Live', 'blue')}", "compactScoreUpdate(), 'blue')}");
+const homeEnhancerPath = path.join(out, 'public/app-v067.js');
+const homeEnhancer = fs.readFileSync(homeEnhancerPath, 'utf8');
+const duelFetchAnchor = '          leader = [...(duel.players || [])]';
+if (!homeEnhancer.includes(duelFetchAnchor)) throw new Error('36C home Duel refresh changed.');
+fs.writeFileSync(homeEnhancerPath, "import { compactScoreUpdate } from './lifetime-leaderboard.js?v=3';\n" +
+  homeEnhancer.replace(duelFetchAnchor, "          setText(duelCard.querySelector('.card-footer .badge'), compactScoreUpdate(duel.summary?.latestCapture));\n" + duelFetchAnchor));
 fs.writeFileSync(appPath,appText);
 fs.copyFileSync(path.join(root,'deployments/36c/lifetime-contribution.js'),path.join(out,'lifetime-contribution.js'));
 fs.copyFileSync(path.join(root,'deployments/36c/lifetime-leaderboard.js'),path.join(out,'public/lifetime-leaderboard.js'));

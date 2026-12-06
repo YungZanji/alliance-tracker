@@ -1,3 +1,9 @@
+const updateDate = new Intl.DateTimeFormat('en-CA', { month: 'short', day: 'numeric', timeZone: 'America/Vancouver' });
+export function compactScoreUpdate(timestamp) {
+  const date = new Date(timestamp || NaN);
+  return Number.isFinite(date.getTime()) ? 'Updated ' + updateDate.format(date) : 'Awaiting scores';
+}
+
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const points=value=>new Intl.NumberFormat('en').format(value);
 export function lifetimeTable(players, weights = { alliance_duel: .45, state_ruler: .45, glory_war: .10 }) {
