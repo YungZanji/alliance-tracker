@@ -12,14 +12,15 @@ export function configureMemberAccess(root, out, { invitations, allowBlankPin })
   app="import { pinSignInFields, mountPinSignIn, signInFields, collectPersonalPin } from './member-pin-sign-in.js';\n"+app
    .replace('id="login-form"','id="login-form" data-local-member-sign-in')
    .replace('<h2>Sign in with your UID</h2>','<h2>Sign in to 36C</h2>')
-   .replace('Open your profile in Last Z, copy your player UID, and paste it below. Your UID stays tied to your account even when your in-game name changes.','Enter your Last Z Player UID and six-digit PIN.')
+   .replace('Open your profile in Last Z, copy your player UID, and paste it below. Your UID stays tied to your account even when your in-game name changes.','Enter your Last Z Player UID and PIN.')
    .replace(fields,()=> '${pinSignInFields}')
    .replace("  document.getElementById('login-form').addEventListener('submit', login);","  const form = document.getElementById('login-form');\n  mountPinSignIn(form, " + JSON.stringify(allowBlankPin) + ");\n  form.addEventListener('submit', login);")
-   .replace(inputRead,'  const { ownerSignIn, password, uid, pin } = signInFields(event.currentTarget);')
-   .replace(loginCall,loginCall.replace('await api', 'const auth = await api'))
-   .replace(body,'body: JSON.stringify(ownerSignIn ? { password } : { uid, pin })')
+   .replace(inputRead,'  const { uid, pin } = signInFields(event.currentTarget);')
+   .replace(loginCall,"    const auth = await api('/api/auth/login', {")
+   .replace(body,'body: JSON.stringify({ uid, pin })')
    .replace('    let verified;',"    if (auth.setupRequired && !await collectPersonalPin(document.getElementById('login-form'), auth, renderLogin)) return;\n\n    let verified;")
-   .replace("    if (ownerSignIn && uidInput) uidInput.value = '';\n",'');
+   .replace("    if (ownerSignIn && uidInput) uidInput.value = '';\n",'')
+   .replace("error.textContent = ownerSignIn ? 'Sign-in failed. Check your entry and try again.' : err.message;", 'error.textContent = err.message;');
   fs.copyFileSync(path.join(root,'deployments/36c/member-pin-sign-in.js'),path.join(out,'public/member-pin-sign-in.js'));
   for(const [file,condition] of [
    ['app-v061.js','if (form && uid) {'],
@@ -40,15 +41,23 @@ export function configureMemberAccess(root, out, { invitations, allowBlankPin })
    adminMounts+="\n    void mountMemberPinAdmin(document.getElementById('main'));";
    fs.copyFileSync(path.join(root,'deployments/36c/member-pin-admin.js'),path.join(out,'public/member-pin-admin.js'));
   }
-  app="import { mountAdminSections } from './admin-sections.js';\n"+app
-   .replace(adminMount,`${adminMounts}\n    mountAdminSections(document.getElementById('main'));`)
+  app="import { mountOwnerTools, mountMemberViewBanner, clearMemberView } from './owner-tools.js';\nimport { mountAdminSections } from './admin-sections.js';\n"+app
+   .replace(adminMount,`${adminMounts}\n    void mountOwnerTools(document.getElementById('main'), state.user);\n    mountAdminSections(document.getElementById('main'));`)
+   .replace('  refreshThemeIcon();', '  refreshThemeIcon();\n  mountMemberViewBanner(state.user);')
+   .replace('async function logout() {', 'async function logout() {\n  clearMemberView();')
    .replace('System health, login history and participation configuration. Player UIDs are never displayed in this panel.',
      'Manage 36C access, roster, scoring, and history.');
   fs.writeFileSync(appPath,app);
 
-  for(const file of ['admin-sections.js','admin-sections.css']){
+  for(const file of ['admin-sections.js','admin-sections.css','owner-tools.js']){
    fs.copyFileSync(path.join(root,'deployments/36c',file),path.join(out,'public',file));
   }
+  const securityPath=path.join(out,'public/admin-security-v123.js');
+  const security=fs.readFileSync(securityPath,'utf8');
+  const unlockCall='    mountAdminUnlockEntry(user);\n';
+  const passwordCall='      mountPasswordPanel();\n';
+  if(!security.includes(unlockCall)||!security.includes(passwordCall))throw new Error('The 36C security controls changed.');
+  fs.writeFileSync(securityPath,security.replace(unlockCall,'').replace(passwordCall,''));
   const activityPath=path.join(out,'public/app-v078.js');
   const activity=fs.readFileSync(activityPath,'utf8');
   const activityAnchor="const head = main.querySelector('.page-head');\n  if (head && !head.querySelector('.admin-activity-open'))";

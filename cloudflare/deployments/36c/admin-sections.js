@@ -3,7 +3,7 @@ const sections = [
   { id: 'roster', label: 'Roster & Power', selector: '.power-admin' },
   { id: 'scoring', label: 'Scoring', selector: '.admin-grid, #season-management-admin, #absence-bye-overview, #duel-admin-context, #scoring-admin-v130, #duel-scoring-settings, #contribution-benchmarks, #contribution-scale-settings' },
   { id: 'history', label: 'Data History & Restore', selector: '#duel-data-history' },
-  { id: 'security', label: 'Security & Activity', selector: '#admin-password-panel, .admin-activity-open' },
+  { id: 'security', label: 'Security & Activity', selector: '#owner-tools, .admin-activity-open' },
   { id: 'overview', label: 'Overview', selector: '.metrics' }
 ];
 

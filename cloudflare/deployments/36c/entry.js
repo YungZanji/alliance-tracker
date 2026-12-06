@@ -2,7 +2,6 @@ import { power } from './power.js';
 import { reconcileTerminal, filterResetRanks } from './terminal-duel.js';
 import { handleLifetimeContribution } from './lifetime-contribution.js';
 import { handleLeague } from './catalog-power.js';
-import { handleOwnerLogin } from './src/scoring-entry-v161.js';
 import { handleMemberPins } from './member-pins.mjs';
 import portal from './src/scoring-entry-v164.js';
 
@@ -33,9 +32,14 @@ export default {
     if (url.pathname === '/api/duel/lifetime-contribution' && request.method === 'GET') return handleLifetimeContribution(request,env,ctx,portal);
     if (url.pathname === '/api/duel/league' && request.method === 'GET') return handleLeague(request,env,ctx,portal);
     if (url.pathname === '/api/duel/league-power') return Response.json({ok:false,error:'Migration power lookup is paused.'},{status:410});
-    if (url.pathname === '/api/auth/owner-login' && request.method === 'POST') {
-      if (!env.ADMIN_PASSWORD_PEPPER) return Response.json({ ok: false, error: 'Owner sign-in is not configured.' }, { status: 503 });
-      return handleOwnerLogin(request, env, ctx);
+    if (['/api/auth/owner-login', '/api/auth/admin-login', '/api/auth/admin-password'].includes(url.pathname)) {
+      return Response.json({ ok: false, error: 'Not found.' }, { status: 404 });
+    }
+    if (url.pathname === '/api/auth/admin-logout' && request.method === 'POST') {
+      if (request.headers.get('origin') !== url.origin) {
+        return Response.json({ ok: false, error: 'Request is not allowed.' }, { status: 403 });
+      }
+      return portal.fetch(request, env, ctx);
     }
     const uploadsEnabled = Boolean(env.UPLOAD_TOKEN_36C);
     if (url.pathname === '/api/sync' && request.method === 'POST') {
@@ -86,8 +90,7 @@ export default {
       return memberPortal.fetch(request, env, ctx);
     }
     // Existing portal authentication enforces administrator credentials and sessions.
-    const adminAuth = ['/api/auth/admin-login', '/api/auth/admin-logout', '/api/auth/admin-password'].includes(url.pathname);
-    if (env.ADMIN_PASSWORD_PEPPER && (url.pathname.startsWith('/api/admin/') || (adminAuth && request.method === 'POST'))) {
+    if (env.ADMIN_PASSWORD_PEPPER && url.pathname.startsWith('/api/admin/')) {
       return portal.fetch(request, env, ctx);
     }
     // Keep other legacy writes disabled.

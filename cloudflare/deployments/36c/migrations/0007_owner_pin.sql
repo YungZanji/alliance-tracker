@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS owner_pin_credentials (
+  uid TEXT PRIMARY KEY REFERENCES players(uid) ON DELETE CASCADE,
+  salt TEXT NOT NULL,
+  digest TEXT NOT NULL
+);

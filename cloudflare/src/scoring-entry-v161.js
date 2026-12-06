@@ -99,6 +99,17 @@ async function handleAdminLogin(request, env, ctx, owner = null) {
     await upgradeCredentialToHmac(env, identity.uid, password, identity.credential.password_salt);
   }
 
+  return finishAdminLogin(request, env, ctx, identity, Boolean(owner), ipHash, agent);
+}
+
+export async function signInOwnerWithVerifiedPin(request, env, ctx, uid) {
+  await cleanupExpiredAdminSessions(env);
+  const ipHash = await privacyHash(clientIp(request), env);
+  const agent = String(request.headers.get('user-agent') || '').slice(0, 300);
+  return finishAdminLogin(request, env, ctx, { uid }, true, ipHash, agent, 'owner_pin_login');
+}
+
+async function finishAdminLogin(request, env, ctx, identity, owner, ipHash, agent, reason = 'admin_login') {
   let memberResponse = null;
   let rawUser = identity.rawUser;
   if (owner) {
@@ -112,7 +123,7 @@ async function handleAdminLogin(request, env, ctx, owner = null) {
     if (!memberResponse.ok) return memberResponse;
     rawUser = (await memberResponse.json()).user;
   }
-  await recordAdminAttempt(env, identity.uid, 1, 'admin_login', ipHash, agent);
+  await recordAdminAttempt(env, identity.uid, 1, reason, ipHash, agent);
   const session = await createAdminSession(env, identity.uid, ipHash, agent);
   const headers = new Headers({
     'content-type': 'application/json; charset=utf-8',
@@ -223,7 +234,7 @@ async function adminIdentity(request, env, ctx) {
   };
 }
 
-async function verifyPassword(password, credential, env) {
+export async function verifyPassword(password, credential, env) {
   if (!credential) return false;
   const stored = String(credential.password_hash || '');
   const saltBase64 = String(credential.password_salt || '');

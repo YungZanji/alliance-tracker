@@ -7,8 +7,13 @@ Branch: feature/36c-state261
 
 ## Member access
 
-Use **Admin sign-in** with the existing owner password. Open **Admin → Member
-Access → Invitations** to issue five-day PINs to approved roster members. The
+The owner uses the same **Username (UUID)** and **PIN** form as members. At
+first, use the existing owner password in the PIN field and set a six-digit
+PIN in **Admin → Security & Activity → Owner sign-in**. From that point on,
+use the owner PIN. The same Admin section has **View as member**. It ends the
+current Admin session and returning to Admin requires signing in again.
+
+Open **Admin → Member Access → Invitations** to issue five-day PINs to approved roster members. The
 owner account is excluded from the member queue. Existing players with UID-only
 access can keep signing in until their invitation is issued. After issuance,
 they use the temporary PIN to set a personal PIN. Activating a personal PIN or

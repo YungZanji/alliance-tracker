@@ -1,9 +1,11 @@
 import { randomInt } from 'node:crypto';
+import { handleOwnerLogin, signInOwnerWithVerifiedPin, verifyPassword } from './src/scoring-entry-v161.js';
 
 const demoUid = '3600000000000001';
 const adminPath = '/api/admin/member-pins';
 const loginPath = '/api/auth/login';
 const setupPath = '/api/auth/member-pin';
+const ownerPinPath = '/api/admin/owner-pin';
 const day = 86400000;
 const encoder = new TextEncoder();
 const clean = value => typeof value === 'string' ? value.trim() : '';
@@ -105,38 +107,79 @@ async function forwardLogin(request, env, ctx, tracker, uid, version) {
   return response;
 }
 
-async function login(request, env, ctx, tracker) {
-  const body = await readFields(request);
-  const uid = clean(body?.uid);
-  if (!validUid(uid)) return invalidLogin();
-  if (uid === demoUid) return env.LOCAL_36C_DEV === '1' ? forwardLogin(request, env, ctx, tracker, uid) : invalidLogin();
-  if (!sameOrigin(request)) return invalidLogin();
-
+async function reservePinAttempts(request, env, ctx, uid) {
   const db = env.DB;
-  const [saved, invite] = await Promise.all([
-    db.prepare('SELECT salt,digest,version FROM local_member_pins WHERE uid=?').bind(uid).first(),
-    db.prepare('SELECT version,pin_key,expires_at FROM local_member_invites WHERE uid=?').bind(uid).first()
-  ]);
-  const pin = clean(body?.pin);
-  if (env.LOCAL_36C_DEV !== '1' && !saved && !invite && !pin) {
-    const existing = await db.prepare('SELECT 1 FROM players WHERE uid=? AND is_admin=0 AND login_enabled=1').bind(uid).first();
-    return existing ? forwardLogin(request, env, ctx, tracker, uid) : invalidLogin();
-  }
-  if (!validPin(pin) || (!saved?.digest && !invite?.pin_key) || !await memberFor(env, uid)) return invalidLogin();
-
   const now = Date.now();
   const source = await hashToken(request.headers.get('cf-connecting-ip') || 'localhost');
   const shared = [];
   for (const [scope, limit] of [[`source:${source}`, 60], ['all', 600]]) {
     const reserved = await reserveAttempt(db, scope, now, limit);
-    if (!reserved) return fail('Too many PIN attempts. Try again in 15 minutes.', 429);
+    if (!reserved) return null;
     shared.push(db.prepare(`UPDATE local_member_pin_attempts SET attempts=MAX(attempts-1,0)
       WHERE scope=? AND window_start=?`).bind(scope, reserved.window_start));
     if (scope === 'all' && reserved.window_start === now) {
       ctx.waitUntil(db.prepare('DELETE FROM local_member_pin_attempts WHERE window_start<=?').bind(now - 15 * 60000).run());
     }
   }
-  if (!await reserveAttempt(db, `uid:${uid}`, now, 5)) return fail('Too many PIN attempts. Try again in 15 minutes.', 429);
+  if (!await reserveAttempt(db, `uid:${uid}`, now, 5)) return null;
+  return shared;
+}
+
+const tooManyAttempts = () => fail('Too many sign-in attempts. Try again in 15 minutes.', 429);
+
+async function loginOwner(request, env, ctx, owner, pin, rawPin) {
+  if (!owner.digest) {
+    // The same form accepts the current owner password until the first PIN is set.
+    if (!rawPin || rawPin.length > 128) return invalidLogin();
+    const headers = new Headers(request.headers);
+    headers.delete('content-length');
+    const legacy = await handleOwnerLogin(new Request(request.url, {
+      method: 'POST', headers, body: JSON.stringify({ password: rawPin })
+    }), env, ctx);
+    return legacy.ok ? legacy : legacy.status === 429 ? tooManyAttempts() : invalidLogin();
+  }
+  if (!validPin(pin)) return invalidLogin();
+  const shared = await reservePinAttempts(request, env, ctx, owner.uid);
+  if (!shared) return tooManyAttempts();
+  if (!await verifySavedPin(env, pin, owner)) return invalidLogin();
+  const response = await signInOwnerWithVerifiedPin(request, env, ctx, owner.uid);
+  if (!response.ok) return response;
+  await env.DB.batch(shared);
+  await clearAttempts(env.DB, owner.uid);
+  return response;
+}
+
+async function login(request, env, ctx, tracker) {
+  const body = await readFields(request);
+  const uid = clean(body?.uid);
+  if (!validUid(uid) || !sameOrigin(request)) return invalidLogin();
+  const rawPin = typeof body?.pin === 'string' ? body.pin : '';
+  const pin = clean(rawPin);
+  if (uid === demoUid) {
+    if (env.LOCAL_36C_DEV !== '1') return invalidLogin();
+    if (!pin) return forwardLogin(request, env, ctx, tracker, uid);
+  }
+
+  const db = env.DB;
+  const owner = await db.prepare(`
+    SELECT p.uid, c.salt, c.digest FROM players p
+    LEFT JOIN owner_pin_credentials c ON c.uid=p.uid
+    WHERE p.uid=? AND p.is_admin=1 AND p.login_enabled=1
+  `).bind(uid).first();
+  if (owner) return loginOwner(request, env, ctx, owner, pin, rawPin);
+
+  const [saved, invite] = await Promise.all([
+    db.prepare('SELECT salt,digest,version FROM local_member_pins WHERE uid=?').bind(uid).first(),
+    db.prepare('SELECT version,pin_key,expires_at FROM local_member_invites WHERE uid=?').bind(uid).first()
+  ]);
+  if (env.LOCAL_36C_DEV !== '1' && !saved && !invite && !pin) {
+    const existing = await db.prepare('SELECT 1 FROM players WHERE uid=? AND is_admin=0 AND login_enabled=1').bind(uid).first();
+    return existing ? forwardLogin(request, env, ctx, tracker, uid) : invalidLogin();
+  }
+  if (!validPin(pin) || (!saved?.digest && !invite?.pin_key) || !await memberFor(env, uid)) return invalidLogin();
+  const now = Date.now();
+  const shared = await reservePinAttempts(request, env, ctx, uid);
+  if (!shared) return tooManyAttempts();
 
   if (await verifySavedPin(env, pin, saved)) {
     const response = await forwardLogin(request, env, ctx, tracker, uid, saved.version);
@@ -158,6 +201,48 @@ async function login(request, env, ctx, tracker) {
 }
 
 const commonPins = new Set(['012345','123456','234567','345678','456789','987654','876543','765432','654321','543210','121212','112233','123123','654654','696969']);
+const weakPin = (pin, uid) => commonPins.has(pin) || /^(\d)\1{5}$/.test(pin) || uid.includes(pin);
+
+async function manageOwnerPin(request, env, ctx, tracker) {
+  const authRequest = new Request(new URL('/api/auth/me', request.url), { headers: request.headers });
+  const auth = await tracker.fetch(authRequest, env, ctx);
+  if (!auth.ok) return auth;
+  const { user } = await auth.json();
+  if (!user?.isAdmin) return fail('Administrator access is required.', 403);
+
+  const db = env.DB;
+  const owner = await db.prepare(`
+    SELECT p.uid, c.password_hash, c.password_salt, pin.digest
+    FROM players p JOIN admin_credentials c ON c.uid=p.uid
+    LEFT JOIN owner_pin_credentials pin ON pin.uid=p.uid
+    WHERE p.public_id=? AND p.is_admin=1 AND p.login_enabled=1
+  `).bind(user.publicId).first();
+  if (!owner) return fail('Owner sign-in is unavailable.', 403);
+  if (request.method === 'GET') return json({ uid: owner.uid, configured: Boolean(owner.digest) });
+  if (request.method !== 'POST' || !sameOrigin(request)) return fail('Request is not allowed.', 403);
+  if (owner.digest) return fail('The owner PIN is already set.', 409);
+
+  const fields = await readFields(request);
+  const pin = clean(fields?.pin);
+  if (!validPin(pin) || pin !== clean(fields?.confirmation)) return fail('Enter the same six-digit PIN in both fields.', 400);
+  if (weakPin(pin, owner.uid)) return fail('Choose a less predictable PIN. Avoid repeated digits, common sequences, and digits from your username.', 400);
+  const password = typeof fields?.password === 'string' ? fields.password : '';
+  if (!password || password.length > 128) return fail('Enter your current administrator password.', 400);
+  const scope = `owner-enroll:${owner.uid}`;
+  if (!await reserveAttempt(db, scope, Date.now(), 5)) return tooManyAttempts();
+  if (!await verifyPassword(password, owner, env)) return fail('Incorrect administrator password.', 403);
+
+  const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
+  const digest = hex(await pinDigest(env, pin, salt));
+  const saved = await db.prepare(`
+    INSERT INTO owner_pin_credentials(uid,salt,digest)
+    SELECT uid,?,? FROM players WHERE uid=? AND is_admin=1 AND login_enabled=1
+    ON CONFLICT(uid) DO NOTHING
+  `).bind(salt, digest, owner.uid).run();
+  if (!saved.meta.changes) return fail('The owner sign-in changed. Reload the page.', 409);
+  await db.prepare('DELETE FROM local_member_pin_attempts WHERE scope=?').bind(scope).run();
+  return json({ ok: true });
+}
 
 async function setPin(request, env, ctx, tracker) {
   if (!sameOrigin(request)) return invalidSetup();
@@ -167,7 +252,7 @@ async function setPin(request, env, ctx, tracker) {
   const pin = clean(body?.pin);
   if (!validUid(uid) || !/^[0-9a-f]{64}$/.test(ticket)) return invalidSetup();
   if (!validPin(pin) || pin !== clean(body?.confirmation)) return fail('Enter the same six-digit PIN in both fields.', 400);
-  if (commonPins.has(pin) || /^(\d)\1{5}$/.test(pin) || uid.includes(pin)) {
+  if (weakPin(pin, uid)) {
     return fail('Choose a less predictable PIN. Avoid repeated digits, common sequences, and digits from your username.', 400);
   }
 
@@ -313,10 +398,11 @@ async function manage(request, env, ctx, tracker) {
 }
 
 export function handleMemberPins(request, env, ctx, tracker, pathname) {
-  if (![loginPath, setupPath, adminPath].includes(pathname)) return null;
+  if (![loginPath, setupPath, adminPath, ownerPinPath].includes(pathname)) return null;
   if (!env.ADMIN_PASSWORD_PEPPER) return fail('Member access is temporarily unavailable.', 503);
   if (pathname === loginPath && request.method === 'POST') return login(request, env, ctx, tracker);
   if (pathname === setupPath && request.method === 'POST') return setPin(request, env, ctx, tracker);
   if (pathname === adminPath) return manage(request, env, ctx, tracker);
+  if (pathname === ownerPinPath) return manageOwnerPin(request, env, ctx, tracker);
   return null;
 }

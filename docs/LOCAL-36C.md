@@ -23,8 +23,11 @@ npm run dev:36c
 ```
 
 Open http://localhost:8787. Enter demo UID `3600000000000001` for the member view.
-For the Admin view, enter the generated `password` from
-`cloudflare/.36c-local/credentials.json` in the sign-in field.
+Leave the PIN field blank for that demo member session. To open Admin for the
+first time, use the same UID with the generated `password` from
+`cloudflare/.36c-local/credentials.json` in the PIN field. In **Admin → Security
+& Activity → Owner sign-in**, use the current password to set a six-digit PIN
+for subsequent Admin sign-ins.
 The local database has synthetic Power readings and can accept test uploads.
 Keep the terminal running. After editing source, stop with Ctrl+C, run
 `npm run dev:36c` again to rebuild, and refresh the page. No GitHub push is needed.
@@ -48,13 +51,14 @@ load the latest saved copy:
 npm.cmd run dev:36c -- --snapshot
 ```
 
-Use the usual demo UID or generated Admin password. Test saves go to the local
+Use the demo UID with a blank PIN for a member session, or with the owner PIN
+for an Admin session. Test saves go to the local
 demo database. To see those saves, restart with `npm.cmd run dev:36c`.
 
 ### Invite members and recover access locally
 
-In snapshot mode, choose **Admin sign-in**, enter the local Admin password, and
-open **Admin → Member Access → Invitations**. Issue a PIN for one approved
+In snapshot mode, sign in with the demo UID and owner credential, then open
+**Admin → Member Access → Invitations**. Issue a PIN for one approved
 member or generate PINs for all members who still need an invitation. Temporary
 PINs contain six digits and expire five days after issuance.
 
