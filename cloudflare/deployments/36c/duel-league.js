@@ -43,8 +43,7 @@ export function leagueMarkup(league) {
       const team=current.get(seed.alliance_id)||seed;
       const visual=cardState(team,stage.week,ownHistory,currentId);
       return `<article class="league-team card-${visual.kind}"><div class="league-team-top"><strong>${escapeHTML(team.alliance_abbr)}</strong><span>State ${escapeHTML(team.server_id)}</span></div><p>${escapeHTML(team.alliance_name)}</p><span class="league-team-status">${visual.label}</span></article>`;
-    }).join('')}</div></section>`).join('<div class="league-connector" aria-hidden="true">↓</div>')}</div>`}
-    <p class="muted league-note">Updated through Direct Duel Sync. Eliminated alliances remain visible as match history.</p>`;
+    }).join('')}</div></section>`).join('<div class="league-connector" aria-hidden="true">↓</div>')}</div>`}`;
 }
 export async function renderDuelLeague(main) {
   main.innerHTML='<section class="card league-page"><h1>Duel League</h1><p role="status">Loading league…</p></section>';

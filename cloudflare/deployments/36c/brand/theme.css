@@ -70,7 +70,6 @@ html[data-theme="dark"] .btn-primary{color:#151710}
 .league-team-top span { font-size:.75rem; color:var(--muted); }
 .league-team p { margin:4px 0 0; font-size:.85rem; line-height:1.35; overflow-wrap:anywhere; }
 .league-connector { text-align:center; color:var(--blue); font-size:22px; line-height:1; padding:6px; }
-.league-note { font-size:.8rem; margin-bottom:0; }
 @media(min-width:1000px) { .league-stage:last-child .league-candidates { grid-template-columns:repeat(4,minmax(0,1fr)); } }
 @media(max-width:600px) { .league-page { padding:14px; } .league-stage { padding:10px; } .league-team { padding:9px; } }
 
