@@ -4,8 +4,8 @@ const measures = ['power','playerMaxPower','buildingPower','sciencePower','armyP
 const validMeasure = value => Number.isSafeInteger(value) && value >= 0;
 
 export function gameSunday(at) {
-  // Vancouver is UTC−7 year round. The game day starts at 19:00 local (02:00 UTC).
-  const gameDay = new Date(Date.parse(at) - 26 * 3_600_000);
+  // Saturday 19:00 Vancouver is Sunday 02:00 UTC, the start of game Sunday.
+  const gameDay = new Date(Date.parse(at) - 2 * 3_600_000);
   return gameDay.getUTCDay() === 0 ? gameDay.toISOString().slice(0, 10) : null;
 }
 
@@ -16,8 +16,8 @@ export async function rosterDatabase(env) {
 
 export async function membership(env) {
   const db = await rosterDatabase(env);
-  const { results } = await db.prepare('SELECT uid FROM current_alliance_members').all();
-  return new Set(results.map(row => row.uid));
+  const { results } = await db.prepare('SELECT DISTINCT uid FROM current_alliance_members').all();
+  return new Set(results.map(row => row.uid).filter(uid => uidPattern.test(uid)));
 }
 
 export async function memberCanAccess(env, uid) {
@@ -35,9 +35,12 @@ export async function deniedSession(request, env) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
   const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
   const user = await env.DB.prepare(`
-    SELECT p.uid,p.is_admin FROM auth_sessions s JOIN players p ON p.uid=s.uid WHERE s.token_hash=?
+    SELECT p.uid,p.is_admin,p.login_enabled,pin.digest IS NOT NULL AS has_pin
+    FROM auth_sessions s JOIN players p ON p.uid=s.uid
+    LEFT JOIN local_member_pins pin ON pin.uid=p.uid WHERE s.token_hash=?
   `).bind(hash).first();
-  return Boolean(user && !user.is_admin && uidPattern.test(user.uid) && !await memberCanAccess(env, user.uid));
+  return Boolean(user && !user.is_admin &&
+    (!user.login_enabled || !user.has_pin || !await memberCanAccess(env, user.uid)));
 }
 
 export async function rosterSummary(env) {
@@ -45,7 +48,8 @@ export async function rosterSummary(env) {
   const [current, scan, accounts] = await Promise.all([
     membership(env),
     roster.prepare('SELECT captured_at FROM alliance_roster_scan WHERE id=1').first(),
-    env.DB.prepare(`SELECT p.uid FROM players p WHERE p.is_admin=0 AND p.login_enabled=1
+    env.DB.prepare(`SELECT DISTINCT p.uid FROM players p JOIN local_member_pins pin ON pin.uid=p.uid AND pin.digest IS NOT NULL
+      WHERE p.is_admin=0 AND p.login_enabled=1
       AND NOT EXISTS (SELECT 1 FROM member_access_pauses a WHERE a.uid=p.uid)`).all()
   ]);
   return { currentMembers: current.size, rosterCapturedAt: scan?.captured_at ?? null,
@@ -73,7 +77,7 @@ export async function syncRoster(env, scan) {
   const at = new Date(observed).toISOString();
   const captured = new Date(measured).toISOString();
   if (prev?.captured_at > at) return rosterResponse({ ok:true,rosterUpdated:false,growthUpdated:false,reason:'A newer roster is already stored.' });
-  const baseline = prev?.size ?? (await db.prepare('SELECT count(*) AS n FROM current_alliance_members').first()).n;
+  const baseline = prev?.size ?? (await membership(env)).size;
   if (members.length < Math.ceil(baseline * .8)) {
     return rosterResponse({ ok:false,error:'The roster has over 20% fewer players than the previous roster. Capture it again before changing access.' },422);
   }

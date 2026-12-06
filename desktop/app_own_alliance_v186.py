@@ -50,7 +50,7 @@ class App(PreviousApp):
         self.own_cloud_busy=False
         self.own_generation=0
         super().__init__()
-        self.title("Alliance Tracker 1.8.7 · 36C Roster & Growth")
+        self.title("Alliance Tracker 1.8.8 · 36C Roster & Growth")
         self.direct_previous_button.configure(text="PULL + SYNC DUEL / 36C GROWTH")
         panel=ctk.CTkFrame(self.pages["overview"],fg_color=Colors.PANEL)
         panel.pack(fill="x",pady=(0,14),before=self.overview_log)

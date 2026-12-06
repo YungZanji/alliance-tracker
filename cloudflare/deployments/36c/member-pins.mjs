@@ -174,10 +174,6 @@ async function login(request, env, ctx, tracker) {
     db.prepare('SELECT salt,digest,version FROM local_member_pins WHERE uid=?').bind(uid).first(),
     db.prepare('SELECT version,pin_key,expires_at FROM local_member_invites WHERE uid=?').bind(uid).first()
   ]);
-  if (env.LOCAL_36C_DEV !== '1' && !saved && !invite && !pin) {
-    const existing = await db.prepare('SELECT 1 FROM players WHERE uid=? AND is_admin=0 AND login_enabled=1').bind(uid).first();
-    return existing ? forwardLogin(request, env, ctx, tracker, uid) : invalidLogin();
-  }
   if (!validPin(pin) || (!saved?.digest && !invite?.pin_key) || !await memberFor(env, uid)) return invalidLogin();
   const now = Date.now();
   const shared = await reservePinAttempts(request, env, ctx, uid);
@@ -309,7 +305,7 @@ async function listMembers(env) {
     env.DB.prepare('SELECT uid FROM local_member_pins WHERE digest IS NOT NULL').all(),
     env.DB.prepare('SELECT uid,version,purpose,expires_at,sent_at,used_at FROM local_member_invites').all(),
     env.DB.prepare('SELECT uid FROM member_access_pauses').all(),
-    env.DB.prepare('SELECT uid FROM players WHERE login_enabled=1 AND is_admin=0').all()
+    env.DB.prepare('SELECT p.uid FROM players p JOIN local_member_pins pin ON pin.uid=p.uid AND pin.digest IS NOT NULL WHERE p.login_enabled=1 AND p.is_admin=0').all()
   ]);
   const activated = new Set(members.results.map(row => row.uid));
   const byUid = new Map(invites.results.map(row => [row.uid, row]));

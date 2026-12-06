@@ -14,9 +14,8 @@ use the owner PIN. The same Admin section has **View as member**. It ends the
 current Admin session and returning to Admin requires signing in again.
 
 Open **Admin → Member Access → Invitations** to issue five-day PINs to approved roster members. The
-owner account is excluded from the member queue. Existing players with UID-only
-access can keep signing in until their invitation is issued. After issuance,
-they use the temporary PIN to set a personal PIN. Activating a personal PIN or
+owner account is excluded from the member queue. Members need a temporary PIN
+to set a personal PIN before they can open the tracker. Activating a personal PIN or
 completing recovery revokes previous player sessions.
 
 Use **Select not issued** before a group rollout and export the Message Lab
@@ -30,8 +29,8 @@ On the Windows capture app, set Cloud Sync to `https://36c.state261.app/api/sync
 and use **Pull + Sync Duel / 36C Growth**. It verifies and uploads Duel first,
 then reads the current 36C roster. On game Sundays it also reads player Growth
 stats. Each Sunday keeps the latest capture. Game Sunday runs from 7 p.m.
-Sunday to 7 p.m. Monday in Vancouver (02:00 UTC on Monday to 02:00 UTC on
-Tuesday). A Duel ranking or an imported Power file alone does not change access.
+Saturday to 7 p.m. Sunday in Vancouver (02:00 UTC Sunday to 02:00 UTC
+Monday). A Duel ranking or an imported Power file alone does not change access.
 
 Admin Overview separates current members from accounts with sign-in enabled.
 The roster sync pauses access when someone leaves, signs out their open sessions,

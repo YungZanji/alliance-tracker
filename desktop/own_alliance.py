@@ -11,7 +11,7 @@ METRICS = ("power", "playerMaxPower", "buildingPower", "sciencePower", "armyPowe
 
 def game_sunday(timestamp: str) -> bool:
     at = datetime.fromisoformat(timestamp.replace("Z", "+00:00")).astimezone(timezone.utc)
-    return (at - timedelta(hours=26)).weekday() == 6
+    return (at - timedelta(hours=2)).weekday() == 6
 
 
 def is_36c_sync_endpoint(endpoint: str) -> bool:

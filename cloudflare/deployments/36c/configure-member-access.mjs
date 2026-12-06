@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-export function configureMemberAccess(root, out, { invitations, allowBlankPin }) {
+export function configureMemberAccess(root, out, { invitations, allowDemo }) {
   const appPath=path.join(out,'public/app.js');
   let app=fs.readFileSync(appPath,'utf8');
   const fields=/<div class="field" style="margin-top:22px">\s*<label for="uid">Player UID<\/label>[\s\S]*?<\/div>/;
@@ -14,7 +14,7 @@ export function configureMemberAccess(root, out, { invitations, allowBlankPin })
    .replace('<h2>Sign in with your UID</h2>','<h2>Sign in to 36C</h2>')
    .replace('Open your profile in Last Z, copy your player UID, and paste it below. Your UID stays tied to your account even when your in-game name changes.','Enter your Last Z Player UID and PIN.')
    .replace(fields,()=> '${pinSignInFields}')
-   .replace("  document.getElementById('login-form').addEventListener('submit', login);","  const form = document.getElementById('login-form');\n  mountPinSignIn(form, " + JSON.stringify(allowBlankPin) + ");\n  form.addEventListener('submit', login);")
+   .replace("  document.getElementById('login-form').addEventListener('submit', login);","  const form = document.getElementById('login-form');\n  mountPinSignIn(form, " + JSON.stringify(allowDemo) + ");\n  form.addEventListener('submit', login);")
    .replace(inputRead,'  const { uid, pin } = signInFields(event.currentTarget);')
    .replace(loginCall,"    const auth = await api('/api/auth/login', {")
    .replace(body,'body: JSON.stringify({ uid, pin })')

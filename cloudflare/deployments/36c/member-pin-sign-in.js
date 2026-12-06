@@ -8,17 +8,14 @@ export const pinSignInFields = `
   </div>
   <div class="field" style="margin-top:14px">
     <label for="member-pin">PIN</label>
-    <input id="member-pin" name="password" class="input" type="password" autocomplete="current-password" maxlength="128">
-    <small>First time here? Enter the temporary PIN you received.</small>
+    <input id="member-pin" name="password" class="input" type="password" autocomplete="current-password" maxlength="128" required>
+    <small>First time here? Enter your temporary PIN. If you need one, ask your alliance administrator.</small>
   </div>`;
 
-export function mountPinSignIn(form, allowBlankPin) {
+export function mountPinSignIn(form, allowDemo) {
   const uid = form.querySelector('#uid');
   const pin = form.querySelector('#member-pin');
-  if (allowBlankPin) {
-    pin.nextElementSibling.textContent += ' If you already sign in with just your UID and have no invitation yet, leave PIN blank.';
-  }
-  const requirePin = () => { pin.required = !allowBlankPin && uid.value.trim() !== demoUid; };
+  const requirePin = () => { pin.required = !allowDemo || uid.value.trim() !== demoUid; };
   requirePin();
   uid.addEventListener('input', requirePin);
 }

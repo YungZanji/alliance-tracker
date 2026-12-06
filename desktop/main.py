@@ -16,7 +16,7 @@ app_v170_runtime.App = CurrentApp
 
 import startup as base_startup
 
-base_startup.APP_VERSION = "1.8.7-roster-growth"
+base_startup.APP_VERSION = "1.8.8-roster-growth"
 
 
 if __name__ == "__main__":

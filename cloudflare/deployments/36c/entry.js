@@ -33,7 +33,10 @@ async function withRosterStatus(response, env) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (url.pathname.startsWith('/api/') && !['/api/sync','/api/health','/api/auth/login','/api/auth/logout','/api/auth/guest-login'].includes(url.pathname) &&
+    if (url.pathname === '/api/auth/guest-login' || url.pathname === '/api/admin/guests' || url.pathname.startsWith('/api/admin/guests/')) {
+      return rosterResponse({ok:false,error:'Not found.'},404);
+    }
+    if (url.pathname.startsWith('/api/') && !['/api/sync','/api/health','/api/auth/login','/api/auth/logout'].includes(url.pathname) &&
         await deniedSession(request, env)) return rosterResponse({ ok:false,error:'This account cannot access the tracker.' },401);
     if (env.LOCAL_36C_DEV !== '1') {
       const memberResponse = handleMemberPins(request, env, ctx, memberPortal, url.pathname);
@@ -118,7 +121,7 @@ export default {
     }
     // Keep other legacy writes disabled.
     if (request.method !== 'GET' && request.method !== 'HEAD' &&
-        !['/api/auth/login', '/api/auth/logout', '/api/auth/guest-login'].includes(url.pathname)) {
+        !['/api/auth/login', '/api/auth/logout'].includes(url.pathname)) {
       return Response.json({ ok: false, error: '36C capture and administrator setup is pending.' }, { status: 503 });
     }
     return portal.fetch(request, env, ctx);

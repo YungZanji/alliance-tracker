@@ -62,6 +62,7 @@ for (const dir of ['src', 'public']) {
       const call = loginMount + '();';
       if (!text.includes(call)) throw new Error('Login shortcut hook changed: ' + file);
       text = text.replace(call, '/* Front page shortcut omitted on 36C. */');
+      if (file === 'app-v081.js') text = text.replace('await mountGuestAdmin();', '');
     }
     if (file === 'app.js') {
       text = text.replace('captured in selected duel', '36C members scored in selected duel');
@@ -144,7 +145,7 @@ fs.cpSync(path.join(root, 'deployments/36c/migrations'), path.join(out, 'migrati
 fs.copyFileSync(path.join(root, 'deployments/36c/entry.js'), path.join(out, 'entry.js'));
 fs.copyFileSync(path.join(root, 'deployments/36c/member-pins.mjs'), path.join(out, 'member-pins.mjs'));
 fs.copyFileSync(path.join(root, 'deployments/36c/roster-access.mjs'), path.join(out, 'roster-access.mjs'));
-configureMemberAccess(root, out, { invitations: !local || process.argv.includes('--snapshot'), allowBlankPin: !local });
+configureMemberAccess(root, out, { invitations: !local || process.argv.includes('--snapshot'), allowDemo: local });
 fs.copyFileSync(path.join(root, 'deployments/36c/catalog-power.js'), path.join(out, 'catalog-power.js'));
 fs.copyFileSync(path.join(root,'deployments/36c/terminal-duel.js'),path.join(out,'terminal-duel.js'));
 const ranksPath=path.join(out,'public/app-v062.js');
