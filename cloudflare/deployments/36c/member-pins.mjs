@@ -167,13 +167,13 @@ async function login(request, env, ctx, tracker) {
     WHERE p.uid=? AND p.is_admin=1 AND p.login_enabled=1
   `).bind(uid).first();
   if (owner) return loginOwner(request, env, ctx, owner, pin, rawPin);
-  if (!await memberCanAccess(env,uid)) return invalidLogin();
+  if (!validPin(pin) || !await memberFor(env, uid)) return invalidLogin();
 
   const [saved, invite] = await Promise.all([
     db.prepare('SELECT salt,digest,version FROM local_member_pins WHERE uid=?').bind(uid).first(),
     db.prepare('SELECT version,pin_key,expires_at FROM local_member_invites WHERE uid=?').bind(uid).first()
   ]);
-  if (!validPin(pin) || (!saved?.digest && !invite?.pin_key) || !await memberFor(env, uid)) return invalidLogin();
+  if (!saved?.digest && !invite?.pin_key) return invalidLogin();
   const now = Date.now();
   const shared = await reservePinAttempts(request, env, ctx, uid);
   if (!shared) return tooManyAttempts();

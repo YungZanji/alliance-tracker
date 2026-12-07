@@ -10,7 +10,7 @@ export default {
       const response = await portal.fetch(request, env, ctx);
       if (!response.ok) return response;
       try {
-        const body = await response.json();
+        const body = await response.clone().json();
         const cycleId = String(body?.cycleId || '').trim();
         const cycleWeek = Number(body?.cycleWeek || 1);
         const matchup = cycleId

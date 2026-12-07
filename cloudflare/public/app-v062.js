@@ -1,8 +1,7 @@
 import './app-v061.js';
+import { getRenderedDuelData } from './app.js';
 
 const DUEL_DAILY_TARGET = 6_000_000;
-const DUEL_RANK_CACHE_MS = 5_000;
-const duelRankCache = new Map();
 let scheduled = false;
 
 const observer = new MutationObserver(scheduleEnhancements);
@@ -61,27 +60,13 @@ function markDailyScores(table) {
   });
 }
 
-async function applyStableDuelRanks(table) {
+function applyStableDuelRanks(table) {
   const cycle = document.getElementById('cycle-select')?.value || '';
   const week = Number(document.getElementById('week-select')?.value || 1);
   const metric = document.getElementById('duel-metric')?.value || 'weekly';
-  if (!cycle) return;
-
-  const key = `${cycle}|${week}|${metric}`;
-  const cached = duelRankCache.get(key);
-  if (cached && Date.now() - Number(cached.fetchedAt || 0) < DUEL_RANK_CACHE_MS) {
-    paintStableRanks(table, cached.rankMap);
-    paintDuelContext(cached.matchup);
-    return;
-  }
-
-  if (cached?.loading) return;
-  duelRankCache.set(key, { ...(cached || {}), loading: true, fetchedAt: Number(cached?.fetchedAt || 0) });
+  const data = getRenderedDuelData();
+  if (!data || data.cycleId !== cycle || Number(data.cycleWeek) !== week || table.dataset.stableRankMetric === metric) return;
   try {
-    const response = await fetch(`/api/duel?cycle=${encodeURIComponent(cycle)}&week=${week}`, { cache: 'no-store' });
-    const data = await response.json();
-    if (!response.ok || data.ok === false) throw new Error(data.error || 'Could not load rank data');
-
     const metricValue = row => metric === 'weekly'
       ? Number(row.weeklyScore || 0)
       : Number(row.dayScores?.[Number(metric.slice(3)) - 1] || 0);
@@ -104,17 +89,10 @@ async function applyStableDuelRanks(table) {
       return [String(row.publicId), { allianceRank, overallRank }];
     }));
 
-    const cacheValue = { rankMap, matchup: data.matchup || null, fetchedAt: Date.now(), loading: false };
-    duelRankCache.set(key, cacheValue);
     paintDuelContext(data.matchup || null);
-
-    const currentKey = `${document.getElementById('cycle-select')?.value || ''}|${Number(document.getElementById('week-select')?.value || 1)}|${document.getElementById('duel-metric')?.value || 'weekly'}`;
-    if (currentKey === key) {
-      const currentTable = document.querySelector('#duel-table table');
-      if (currentTable) paintStableRanks(currentTable, rankMap);
-    }
+    paintStableRanks(table, rankMap);
+    table.dataset.stableRankMetric = metric;
   } catch (error) {
-    duelRankCache.delete(key);
     console.warn('Could not preserve Alliance Duel ranks:', error);
   }
 }

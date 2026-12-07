@@ -102,6 +102,7 @@ appText = appText.replace("featureCard('duel', 'duel'", "featureCard('duel', 'cr
 appText = "import { renderDuelLeague } from './duel-league.js';\n" + appText;
 appText = appText.replace("${navButton('duel', 'Alliance Duel')}","${navButton('duel', 'Alliance Duel')}\n            ${navButton('duel-league', 'Duel League')}");
 appText = appText.replace("function navigate(route, push = true) {", "function navigate(route, push = true) {\n  if (['state-ruler','glory-war','guide'].includes(route)) { route='home'; history.replaceState(null,'','/'); }");
+appText = appText.replace(/^.*featureCard\('(state-ruler|glory-war)',.*\n/gm, '');
 appText = appText.replace("const allowed = ['home',", "const allowed = ['duel-league', 'home',");
 appText = appText.replace("if (route === 'duel') return renderDuelPage();", "if (route === 'duel-league') return renderDuelLeague(document.getElementById('main'));\n  if (route === 'duel') return renderDuelPage();");
 appText = appText.replace('Alliance Duel today, with State Ruler, Glory War and the combined seasonal participation leaderboard built into the same identity system.', 'Alliance Duel scores, the Duel League opponent path, and the Canyon Clash battle plan in one place.');
@@ -133,6 +134,10 @@ const duelFetchAnchor = '          leader = [...(duel.players || [])]';
 if (!homeEnhancer.includes(duelFetchAnchor)) throw new Error('36C home Duel refresh changed.');
 fs.writeFileSync(homeEnhancerPath, "import { compactScoreUpdate } from './lifetime-leaderboard.js?v=3';\n" +
   homeEnhancer.replace(duelFetchAnchor, "          setText(duelCard.querySelector('.card-footer .badge'), compactScoreUpdate(duel.summary?.latestCapture));\n" + duelFetchAnchor));
+const olderDuelEnhancerPath = path.join(out, 'public/app-v064.js');
+const olderDuelEnhancer = fs.readFileSync(olderDuelEnhancerPath, 'utf8');
+// The current enhancer owns both member-facing context lookups in 36C.
+fs.writeFileSync(olderDuelEnhancerPath, olderDuelEnhancer.replace(/^\s+enhance(?:HomeOpponent|DuelContext)\(\),$/gm, ''));
 fs.writeFileSync(appPath,appText);
 fs.copyFileSync(path.join(root,'deployments/36c/lifetime-contribution.js'),path.join(out,'lifetime-contribution.js'));
 fs.copyFileSync(path.join(root,'deployments/36c/lifetime-leaderboard.js'),path.join(out,'public/lifetime-leaderboard.js'));

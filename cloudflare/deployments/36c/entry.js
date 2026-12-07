@@ -31,7 +31,7 @@ async function withRosterStatus(response, env) {
   return rosterResponse({ ...data, players: data.players.map(player => ({ ...player, away: !current.has(player.publicId) })) });
 }
 
-export default {
+const tracker = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === '/api/auth/guest-login' || url.pathname === '/api/admin/guests' || url.pathname.startsWith('/api/admin/guests/')) {
@@ -132,5 +132,28 @@ export default {
       return Response.json({ ok: false, error: '36C capture and administrator setup is pending.' }, { status: 503 });
     }
     return portal.fetch(request, env, ctx);
+  }
+};
+
+const scoreReads = new Set(['/api/duel', '/api/duel-context', '/api/state-ruler']);
+const isOverload = error => String(error?.message ?? error).includes('D1 DB is overloaded');
+
+export default {
+  async fetch(request, env, ctx) {
+    if (request.method !== 'GET' || !scoreReads.has(new URL(request.url).pathname)) {
+      return tracker.fetch(request, env, ctx);
+    }
+    try {
+      const response = await tracker.fetch(request, env, ctx);
+      if (response.status !== 500) return response;
+      const body = await response.clone().json().catch(() => null);
+      if (!isOverload(body?.error)) return response;
+    } catch (error) {
+      if (!isOverload(error)) throw error;
+      console.error('36C score read temporarily unavailable', new URL(request.url).pathname, error.message);
+    }
+    return Response.json({ ok: false, error: 'Scores are temporarily busy. Please try again shortly.' }, {
+      status: 503, headers: { 'cache-control': 'no-store', 'retry-after': '10' }
+    });
   }
 };

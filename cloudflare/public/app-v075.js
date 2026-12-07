@@ -1,10 +1,10 @@
 import './app-v074.js';
+import { getRenderedDuelData } from './app.js';
 
 let duelEntryPending = location.hash === '#duel';
 let duelDefaultBusy = false;
 let duelDefaultGeneration = 0;
 let duelOutcomeBusy = false;
-let duelOutcomeKey = '';
 let guideSecuredBusy = false;
 let adminSecuredBusy = false;
 
@@ -18,14 +18,12 @@ window.addEventListener('hashchange', () => {
     duelEntryPending = false;
     markDuelResolving(false);
   }
-  duelOutcomeKey = '';
   schedule();
 });
 document.addEventListener('click', event => {
   const target = event.target.closest?.('[data-route="duel"],[data-card-route="duel"]');
   if (target) {
     duelEntryPending = true;
-    duelOutcomeKey = '';
     markDuelResolving(true);
     setTimeout(schedule, 0);
   }
@@ -112,8 +110,7 @@ async function defaultDuelToCurrentWeek() {
     }
 
     duelEntryPending = false;
-    duelOutcomeKey = '';
-    await decorateDuelOutcomes(true);
+    decorateDuelOutcomes();
   } catch (error) {
     console.warn('Could not default Alliance Duel to the current week:', error);
     duelEntryPending = false;
@@ -123,20 +120,16 @@ async function defaultDuelToCurrentWeek() {
   }
 }
 
-async function decorateDuelOutcomes(force = false) {
+function decorateDuelOutcomes() {
   if (location.hash !== '#duel' || duelOutcomeBusy || duelEntryPending) return;
   const cycle = document.getElementById('cycle-select');
   const week = document.getElementById('week-select');
   const grid = document.querySelector('#duel-content .day-grid');
   if (!cycle || !week || !grid) return;
-  const key = `${cycle.value}|${week.value}|${grid.textContent.length}`;
-  if (!force && duelOutcomeKey === key && grid.dataset.outcomesV094 === '1') return;
+  const data = getRenderedDuelData(grid);
+  if (!data || data.cycleId !== cycle.value || Number(data.cycleWeek) !== Number(week.value) || grid.dataset.outcomesV094 === '1') return;
   duelOutcomeBusy = true;
   try {
-    const selectedCycle = String(cycle.value);
-    const selectedWeek = String(week.value);
-    const data = await api(`/api/duel?cycle=${encodeURIComponent(selectedCycle)}&week=${encodeURIComponent(selectedWeek)}`);
-    if (location.hash !== '#duel' || String(document.getElementById('cycle-select')?.value || '') !== selectedCycle || String(document.getElementById('week-select')?.value || '') !== selectedWeek) return;
     const cards = [...document.querySelectorAll('#duel-content .day-card')];
     for (const day of data.days || []) {
       const card = cards.find(node => Number(node.dataset.day || 0) === Number(day.dayIndex || 0));
@@ -169,7 +162,6 @@ async function decorateDuelOutcomes(force = false) {
       grid.insertAdjacentElement('afterend', panel);
     }
     grid.dataset.outcomesV094 = '1';
-    duelOutcomeKey = key;
   } catch (error) {
     console.warn('Could not decorate Duel outcomes:', error);
   } finally {

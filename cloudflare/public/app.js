@@ -530,12 +530,26 @@ async function renderDuelPage() {
 }
 
 async function loadDuel() {
+  const host = document.getElementById('duel-content');
+  const cycle = state.selectedCycle;
+  const week = state.selectedWeek;
+  const isCurrent = () => host && host === document.getElementById('duel-content') &&
+    cycle === state.selectedCycle && week === state.selectedWeek;
   try {
-    const data = await api(`/api/duel?cycle=${encodeURIComponent(state.selectedCycle)}&week=${state.selectedWeek}`);
+    const data = await api(`/api/duel?cycle=${encodeURIComponent(cycle)}&week=${week}`);
+    if (!isCurrent()) return;
     state.duel = data;
     state.duelMetric = state.duelMetric || 'weekly';
     renderDuelContent();
-  } catch (err) { document.getElementById('duel-content').innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+  } catch (err) {
+    if (isCurrent()) host.innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+  }
+}
+
+const renderedDuelData = new WeakMap();
+
+export function getRenderedDuelData(grid = document.querySelector('#duel-content .day-grid')) {
+  return renderedDuelData.get(grid);
 }
 
 function renderDuelContent() {
@@ -554,6 +568,7 @@ function renderDuelContent() {
       <div class="table-wrap" id="duel-table"></div>
       <div id="player-detail"></div>
     </section>`;
+  renderedDuelData.set(document.querySelector('#duel-content .day-grid'), data);
   document.querySelectorAll('.day-card').forEach(card => card.addEventListener('click', () => { state.duelMetric = `day${card.dataset.day}`; document.getElementById('duel-metric').value = state.duelMetric; renderDuelTable(); }));
   document.getElementById('duel-metric').addEventListener('change', event => { state.duelMetric = event.target.value; renderDuelTable(); });
   document.getElementById('duel-search').addEventListener('input', event => { state.duelSearch = event.target.value; renderDuelTable(); });

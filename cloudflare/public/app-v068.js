@@ -1,7 +1,7 @@
 import './app-v067.js';
+import { getRenderedDuelData } from './app.js';
 
 let scheduled = false;
-const duelCache = new Map();
 const observer = new MutationObserver(schedule);
 observer.observe(document.getElementById('app'), { childList: true, subtree: true });
 window.addEventListener('hashchange', schedule);
@@ -27,7 +27,7 @@ async function api(url) {
   return data;
 }
 
-async function enhanceDuelScoreScopes() {
+function enhanceDuelScoreScopes() {
   const main = document.getElementById('main');
   const title = main?.querySelector('.page-head h1')?.textContent || '';
   const cycle = document.getElementById('cycle-select')?.value || '';
@@ -35,18 +35,8 @@ async function enhanceDuelScoreScopes() {
   const table = document.querySelector('#duel-table table');
   if (!title.startsWith('Alliance Duel') || !cycle || !week || !table) return;
 
-  const key = `${cycle}|${week}`;
-  let data = duelCache.get(key);
-  if (!data) {
-    try {
-      data = await api(`/api/duel?cycle=${encodeURIComponent(cycle)}&week=${week}`);
-      duelCache.set(key, data);
-    } catch (error) {
-      console.warn('Could not load Duel score scopes:', error);
-      return;
-    }
-  }
-  if (document.getElementById('cycle-select')?.value !== cycle || Number(document.getElementById('week-select')?.value || 0) !== week) return;
+  const data = getRenderedDuelData();
+  if (!data || data.cycleId !== cycle || Number(data.cycleWeek) !== week || table.dataset.duelLeagueScores === '1') return;
 
   const playerMap = new Map((data.players || []).map(row => [String(row.publicId || ''), row]));
   const headRow = table.querySelector('thead tr');
@@ -89,6 +79,7 @@ async function enhanceDuelScoreScopes() {
   } else if (metricsPanel) {
     setText(metricsPanel.querySelector('[data-duel-league-metric] .metric-value'), format(data.summary?.duelLeagueTotal || 0));
   }
+  table.dataset.duelLeagueScores = '1';
 }
 
 async function enhanceHomeGloryWar() {

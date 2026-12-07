@@ -5,6 +5,7 @@ let adminOverview = null;
 let adminOverviewCycle = '';
 let homeRequest = 0;
 let rulerRequest = 0;
+const duelContextRequests = new WeakMap();
 
 const observer = new MutationObserver(schedule);
 observer.observe(document.getElementById('app'), { childList: true, subtree: true });
@@ -54,22 +55,24 @@ async function enhanceHome() {
   if (sentinel) sentinel.dataset.v069HomeLoading = '1';
   const requestId = ++homeRequest;
   try {
-    const [duelContext, ruler] = await Promise.all([
-      api('/api/duel-context'),
-      api('/api/state-ruler'),
+    const duelCard = findFeatureCard('Alliance Duel');
+    const rulerCard = findFeatureCard('State Ruler');
+    const [duelContext, ruler] = await Promise.allSettled([
+      duelCard && api('/api/duel-context'),
+      rulerCard && api('/api/state-ruler'),
     ]);
     if (requestId !== homeRequest || !document.getElementById('main')?.querySelector('.hero')) return;
 
-    const duelCard = findFeatureCard('Alliance Duel');
-    if (duelCard) {
-      const opponent = duelContext.currentOpponent || selectedDuelOpponent(duelContext);
+    if (duelCard && duelContext.status === 'fulfilled') {
+      const context = duelContext.value;
+      const opponent = context.currentOpponent || selectedDuelOpponent(context);
       const title = duelCard.querySelector('h2');
       setText(title, opponent?.abbr ? `Alliance Duel: WDZ vs ${opponent.abbr}` : 'Alliance Duel');
       const copy = duelCard.querySelector('p');
       let leader = null;
-      if (duelContext.cycleId && duelContext.cycleWeek) {
+      if (context.cycleId && context.cycleWeek) {
         try {
-          const duel = await api(`/api/duel?cycle=${encodeURIComponent(duelContext.cycleId)}&week=${Number(duelContext.cycleWeek)}`);
+          const duel = await api(`/api/duel?cycle=${encodeURIComponent(context.cycleId)}&week=${Number(context.cycleWeek)}`);
           leader = [...(duel.players || [])].sort((a, b) => Number(b.weeklyScore || 0) - Number(a.weeklyScore || 0))[0] || null;
         } catch (_) {}
       }
@@ -78,17 +81,17 @@ async function enhanceHome() {
       duelCard.dataset.v069HomeLoaded = '1';
     }
 
-    const rulerCard = findFeatureCard('State Ruler');
-    if (rulerCard) {
+    if (rulerCard && ruler.status === 'fulfilled') {
+      const event = ruler.value;
       const title = rulerCard.querySelector('h2');
-      const opponentState = Number(ruler.matchup?.opponentState || 0);
+      const opponentState = Number(event.matchup?.opponentState || 0);
       setText(title, opponentState ? `State Ruler: 305 vs ${opponentState}` : 'State Ruler');
-      setText(rulerCard.querySelector('p'), `Current leader: ${ruler.currentLeader?.name || ruler.players?.[0]?.name || 'Awaiting results'}`);
+      setText(rulerCard.querySelector('p'), `Current leader: ${event.currentLeader?.name || event.players?.[0]?.name || 'Awaiting results'}`);
       const badge = rulerCard.querySelector('.badge');
       if (badge) {
-        const text = (ruler.players || []).length ? (ruler.policy?.isBye ? 'Bye week' : 'Live') : 'Awaiting results';
+        const text = (event.players || []).length ? (event.policy?.isBye ? 'Bye week' : 'Live') : 'Awaiting results';
         setText(badge, text);
-        badge.className = `badge ${(ruler.players || []).length ? (ruler.policy?.isBye ? 'badge-amber' : 'badge-green') : 'badge-amber'}`;
+        badge.className = `badge ${(event.players || []).length ? (event.policy?.isBye ? 'badge-amber' : 'badge-green') : 'badge-amber'}`;
       }
       rulerCard.dataset.v069HomeLoaded = '1';
     }
@@ -106,7 +109,10 @@ async function enhanceHome() {
   } catch (error) {
     console.warn('Could not refresh Home event context:', error);
   } finally {
-    if (sentinel) sentinel.dataset.v069HomeLoading = '0';
+    if (sentinel) {
+      sentinel.dataset.v069HomeLoaded = '1';
+      sentinel.dataset.v069HomeLoading = '0';
+    }
   }
 }
 
@@ -122,16 +128,22 @@ async function enhanceDuel() {
   const cycleSelect = document.getElementById('cycle-select');
   const weekSelect = document.getElementById('week-select');
   const table = document.querySelector('#duel-table table');
-  if (!pageTitle?.textContent.startsWith('Alliance Duel') || !cycleSelect || !weekSelect || !cycleSelect.value || !table) return;
+  const grid = main?.querySelector('#duel-content .day-grid');
+  if (!pageTitle?.textContent.startsWith('Alliance Duel') || !cycleSelect || !weekSelect || !cycleSelect.value || !table || !grid) return;
 
   const cycleId = cycleSelect.value;
   const cycleWeek = Number(weekSelect.value || 1);
-  const key = `${cycleId}|${cycleWeek}|${table.querySelectorAll('tbody tr[data-player]').length}`;
-  if (table.dataset.v069ContextKey === key || table.dataset.v069ContextLoading === '1') return;
-  table.dataset.v069ContextLoading = '1';
+  const key = `${cycleId}|${cycleWeek}`;
+  if (table.dataset.v069ContextKey === key) return;
+  table.dataset.v069ContextKey = key;
+  let context = duelContextRequests.get(grid);
+  if (context?.key !== key) {
+    context = { key, request: api(`/api/duel-context?cycle=${encodeURIComponent(cycleId)}&week=${cycleWeek}`) };
+    duelContextRequests.set(grid, context);
+  }
   try {
-    const data = await api(`/api/duel-context?cycle=${encodeURIComponent(cycleId)}&week=${cycleWeek}`);
-    if (document.getElementById('cycle-select')?.value !== cycleId || Number(document.getElementById('week-select')?.value || 1) !== cycleWeek) return;
+    const data = await context.request;
+    if (!table.isConnected || cycleSelect.value !== cycleId || Number(weekSelect.value) !== cycleWeek) return;
 
     for (const option of [...weekSelect.options]) {
       const context = (data.weeks || []).find(row => Number(row.cycleWeek) === Number(option.value));
@@ -148,11 +160,8 @@ async function enhanceDuel() {
     if (panelTitle) setText(panelTitle, opponent?.abbr ? `Week ${cycleWeek} · WDZ vs ${opponent.abbr} player scores` : `Week ${cycleWeek} player scores`);
 
     applyLeaveBadges(table, data.leave || []);
-    table.dataset.v069ContextKey = key;
   } catch (error) {
     console.warn('Could not refresh Duel opponent/leave context:', error);
-  } finally {
-    table.dataset.v069ContextLoading = '0';
   }
 }
 

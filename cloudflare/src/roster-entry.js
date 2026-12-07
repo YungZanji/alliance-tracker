@@ -35,6 +35,7 @@ export default {
     }
 
     if (url.pathname === '/api/duel-context' && request.method === 'GET') {
+      if (!cookieValue(request, SESSION_COOKIE)) return json({ ok: false, error: 'Authentication required.' }, 401);
       return handleDuelContext(url, env);
     }
     if (url.pathname === '/api/admin/duel-context' && request.method === 'GET') {
@@ -135,16 +136,15 @@ async function handleDuelContext(url, env) {
   if (!resolved.cycleId) {
     return json({ ok: true, cycleId: '', cycleWeek: 1, currentOpponent: null, weeks: [], leave: [] });
   }
-  const contexts = await env.DB.prepare(`
+  const [contexts, leaves] = await env.DB.batch([env.DB.prepare(`
     SELECT cycle_week,opponent_abbr,opponent_name,opponent_server_id,source,updated_at
     FROM duel_week_context WHERE cycle_id=? ORDER BY cycle_week
-  `).bind(resolved.cycleId).all();
-  const leaves = await env.DB.prepare(`
+  `).bind(resolved.cycleId), env.DB.prepare(`
     SELECT p.public_id,p.current_name,l.cycle_week,l.status,l.note,l.updated_at
     FROM player_week_leave l JOIN players p ON p.uid=l.uid
     WHERE l.cycle_id=? AND l.cycle_week=?
     ORDER BY p.current_name
-  `).bind(resolved.cycleId, resolved.cycleWeek).all();
+  `).bind(resolved.cycleId, resolved.cycleWeek)]);
   const weeks = Array.from({ length: WEEKS_PER_CYCLE }, (_, index) => {
     const cycleWeek = index + 1;
     const row = (contexts.results || []).find(item => Number(item.cycle_week) === cycleWeek);

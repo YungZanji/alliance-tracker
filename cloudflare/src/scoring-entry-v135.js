@@ -150,7 +150,7 @@ async function ingestLeagueTotals(snapshots, cycleId, cycleWeek, env) {
 
 async function attachLeagueTotals(response, env) {
   try {
-    const body = await response.json();
+    const body = await response.clone().json();
     const cycleId = String(body?.cycleId || '').trim();
     const cycleWeek = Number(body?.cycleWeek || 0);
     if (!cycleId || cycleWeek < 1 || cycleWeek > 4) return json(body, response.status);
