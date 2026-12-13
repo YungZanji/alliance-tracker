@@ -274,7 +274,7 @@ async function handleDuel(url, env) {
   }
 
   const weeklyResult = await env.DB.prepare(`
-    SELECT p.uid,p.public_id,p.current_name,p.alliance_abbr,p.server_id,w.score AS weekly_score,w.position,w.captured_at
+    SELECT p.uid,p.public_id,p.current_name,p.alliance_abbr,p.server_id,w.score AS weekly_score,w.position,w.captured_at,w.week_start_time
     FROM duel_weekly w JOIN players p ON p.uid=w.uid
     WHERE w.cycle_id=? AND w.cycle_week=?
   `).bind(cycleId, cycleWeek).all();
@@ -284,7 +284,7 @@ async function handleDuel(url, env) {
     WHERE d.cycle_id=? AND d.cycle_week=?
   `).bind(cycleId, cycleWeek).all();
   const officialResult = await env.DB.prepare(`
-    SELECT day_index,event_name,alliance_score,opponent_score,is_win,mvp_name,mvp_score,captured_at,outcome_source
+    SELECT day_index,event_name,alliance_score,opponent_score,is_win,mvp_name,mvp_score,captured_at,outcome_source,week_start_time
     FROM duel_results WHERE cycle_id=? AND cycle_week=? ORDER BY day_index
   `).bind(cycleId, cycleWeek).all();
 
@@ -343,6 +343,8 @@ async function handleDuel(url, env) {
     cycleId,
     cycleWeek,
     weekLabel: `Week ${cycleWeek}`,
+    weekStartTime: (weeklyResult.results || []).find(row => row.week_start_time > 0)?.week_start_time ??
+      (officialResult.results || []).find(row => row.week_start_time > 0)?.week_start_time ?? null,
     days,
     players,
     summary: {

@@ -68,11 +68,13 @@ async function attachDuelOutcomes(response, env) {
     }
 
     let pointsWon = 0;
+    let pointsLost = 0;
     let securedDayIndex = 0;
     const dayStates = new Map();
     for (const meta of DAY_META) {
       const result = byDay.get(meta.dayIndex);
-      if (result?.isWin) pointsWon += meta.weight;
+      if (result?.isWin === true) pointsWon += meta.weight;
+      if (result?.isWin === false) pointsLost += meta.weight;
       const securedHere = !securedDayIndex && pointsWon >= WIN_THRESHOLD;
       if (securedHere) securedDayIndex = meta.dayIndex;
       dayStates.set(meta.dayIndex, {
@@ -102,10 +104,14 @@ async function attachDuelOutcomes(response, env) {
         outcomeSource: String(state.source || ''),
       };
     });
+    const weekStart = Number(body.weekStartTime);
+    const scoringEnded = weekStart > 0 && Date.now() >= weekStart + DAY_META.length * 86_400_000;
     body.weekOutcome = {
       totalPoints: TOTAL_POINTS,
       winThreshold: WIN_THRESHOLD,
       pointsWon,
+      pointsLost,
+      scoringEnded,
       secured: securedDayIndex > 0,
       securedDayIndex,
       securedDayName: DAY_META.find(day => day.dayIndex === securedDayIndex)?.name || '',
