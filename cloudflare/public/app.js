@@ -576,9 +576,11 @@ function renderDuelContent() {
 }
 
 function dayCard(day) {
-  const score = day.officialAllianceScore ?? day.calculatedTotal;
-  const source = day.officialAllianceScore != null ? 'Official alliance score' : (day.captured ? 'Captured player total' : 'Not captured yet');
-  return `<button class="day-card ${state.duelMetric === `day${day.dayIndex}` ? 'active' : ''}" data-day="${day.dayIndex}"><div class="day-number">Day ${day.dayIndex}</div><div class="day-name">${esc(day.name)}</div><div class="day-score">${fmt(score)}</div><div class="day-note">${esc(source)}</div></button>`;
+  const score = day.officialAllianceScore ?? (day.playerScoresAvailable === false ? null : day.calculatedTotal);
+  const source = day.playerScoresPartial ? 'Official alliance score · partial player rankings'
+    : day.officialAllianceScore != null ? 'Official alliance score'
+      : day.captured ? 'Captured player total' : 'Not captured yet';
+  return `<button class="day-card ${state.duelMetric === `day${day.dayIndex}` ? 'active' : ''}" data-day="${day.dayIndex}"><div class="day-number">Day ${day.dayIndex}</div><div class="day-name">${esc(day.name)}</div><div class="day-score">${score == null ? '—' : fmt(score)}</div><div class="day-note">${esc(source)}</div></button>`;
 }
 
 function renderDuelTable() {

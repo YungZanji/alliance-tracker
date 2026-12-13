@@ -82,7 +82,7 @@ for (const dir of ['src', 'public']) {
         'if (false /* Legacy default password bootstrap disabled for 36C */)');
     }
     if (file === 'scoring-entry-v152.js') {
-      text=text.replace('outcome_source=excluded.outcome_source\n  `)', "outcome_source=excluded.outcome_source\n    WHERE duel_results.outcome_source <> 'validated_terminal_official'\n  `)");
+      text=text.replace('outcome_source=excluded.outcome_source\n  `)', "outcome_source=excluded.outcome_source\n    WHERE duel_results.outcome_source <> 'validated_terminal_official'\n      AND (duel_results.outcome_source <> 'validated_terminal_own_total'\n        OR (excluded.outcome_source = 'completed_days_rankings' AND excluded.captured_at > duel_results.captured_at))\n  `)");
     }
     fs.writeFileSync(target, text);
   }
@@ -190,7 +190,7 @@ duelTargetApp = duelTargetApp
 
 for (const [before, after] of [
   ["mountAdminSections(document.getElementById('main'));", "mountAdminSections(document.getElementById('main'));\n    void mountDuelTargets(document.getElementById('main'), api);"],
-  ['.map(value => `<td class="numeric">${fmt(value)}</td>`)', '.map((value, index) => targetScoreCell(data, value, index, fmt(value)))']
+  ['.map(value => `<td class="numeric">${fmt(value)}</td>`)', '.map((value, index) => targetScoreCell(data, value, index, fmt(value), row.playerDayScoresAvailable?.[index]))']
 ]) {
   if (!duelTargetApp.includes(before)) throw new Error('36C Duel target mount changed: ' + before);
   duelTargetApp = duelTargetApp.replace(before, after);

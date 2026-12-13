@@ -15,7 +15,7 @@ sqlite.exec(`INSERT INTO players(uid,public_id,current_name,first_seen_at,last_s
   INSERT INTO duel_results(cycle_id,cycle_week,week_id,week_start_time,day_index,captured_at,source_hash,opponent_abbr)
   VALUES('2026-11-22',1,'week',1795399200000,6,'2026-11-29T01:00:00Z','provisional','JTB');`);
 const env={DB:{prepare(query){return {bind(...args){const statement=sqlite.prepare(query);return {
- first:()=>statement.get(...args),run:()=>({meta:statement.run(...args)})
+ first:()=>statement.get(...args),all:()=>({results:statement.all(...args)}),run:()=>({meta:statement.run(...args)})
 };}};}}};
 assert.equal((await reconcileTerminal(desktop,env)).applied,true);
 assert.equal(sqlite.prepare('SELECT source_hash FROM duel_results').get().source_hash,'fixture-source');
@@ -26,6 +26,28 @@ older[3].captured_at='2026-11-29T03:27:36.325Z';
 older[3].rows[0].allianceScore++;
 assert.equal((await reconcileTerminal(older,env)).applied,false);
 assert.equal(sqlite.prepare('SELECT alliance_score FROM duel_results').get().alliance_score,12399752751);
+sqlite.exec(`
+  INSERT INTO duel_daily(cycle_id,cycle_week,week_id,week_start_time,day_index,uid,name_at_capture,score,score_source,captured_at,source_hash)
+  VALUES('2026-11-22',1,'week',1795399200000,1,'fixture','Fixture',120,'fixture','2026-11-28','fixture'),
+        ('2026-11-22',1,'week',1795399200000,2,'fixture','Fixture',180,'fixture','2026-11-28','fixture');
+  INSERT INTO duel_results(cycle_id,cycle_week,week_id,week_start_time,day_index,alliance_score,opponent_score,captured_at,source_hash,opponent_abbr,outcome_source)
+  VALUES('2026-11-22',1,'week',1795399200000,1,120,70,'2026-11-28','final','JTB','completed_days_rankings'),
+        ('2026-11-22',1,'week',1795399200000,2,180,80,'2026-11-28','final','JTB','completed_days_rankings'),
+        ('2026-11-22',1,'week',1795399200000,4,100,90,'2026-11-28','partial','JTB','current_day_live');
+`);
+const reset=structuredClone(desktop);
+reset[2].rows.forEach(row=>{row.score=0;});
+reset[3].rows.push(...[[1,120],[2,180],[4,6795191225],[5,1984045262]].map(([dayIndex,allianceScore])=>({
+ dayIndex,allianceScore,vsAllianceScore:3,isWin:1,mvp:{aid:own.allianceId}
+})));
+const uncorroborated=structuredClone(reset);
+uncorroborated[3].rows.find(row=>row.dayIndex===2).allianceScore++;
+assert.equal((await reconcileTerminal(uncorroborated,env)).applied,false);
+assert.deepEqual((await reconcileTerminal(reset,env)).teamDaysRecovered,[4,5]);
+assert.equal((await reconcileTerminal(reset,env)).applied,false);
+const recovered=sqlite.prepare('SELECT day_index,alliance_score,opponent_score,is_win FROM duel_results WHERE day_index IN (1,4,5) ORDER BY day_index').all();
+assert.deepEqual(recovered.map(row=>Object.values(row)),[[1,120,70,null],[4,6795191225,null,null],[5,1984045262,null,null]]);
+assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM duel_daily WHERE day_index=5').get().n,0);
 const rankSource=fs.readFileSync(new URL('../../.build-36c/public/app-v062.js',import.meta.url),'utf8');assert(rankSource.includes('const allianceRank = fallbackAllianceRank;'));
 const sql=fs.readFileSync(new URL('../../.build-36c/src/scoring-entry-v152.js',import.meta.url),'utf8');assert(sql.includes("WHERE duel_results.outcome_source <> 'validated_terminal_official'"));
 console.log('Verified final result guards and preservation; selected-metric sequential rank rendering.');

@@ -16,7 +16,10 @@ export function scoreTarget(rule, value) {
   return [];
 }
 
-export function targetScoreCell(data, value, index, formatted) {
+export function targetScoreCell(data, value, index, formatted, playerScoreAvailable) {
+  if (playerScoreAvailable === false || data.days?.[index]?.playerScoresAvailable === false) {
+    return '<td class="numeric muted" data-duel-target title="Player score unavailable" aria-label="Player score unavailable"></td>';
+  }
   const rule = data.dayTargets?.find(target => target.day === index + 1);
   const [color, label] = data.days?.[index]?.calculatedTotal > 0 ? scoreTarget(rule, value) : [];
   const style = { green: 'duel-daily-met', yellow: 'duel-target-yellow', red: 'duel-daily-low' }[color];

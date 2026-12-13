@@ -284,7 +284,7 @@ async function handleDuel(url, env) {
     WHERE d.cycle_id=? AND d.cycle_week=?
   `).bind(cycleId, cycleWeek).all();
   const officialResult = await env.DB.prepare(`
-    SELECT day_index,event_name,alliance_score,opponent_score,is_win,mvp_name,mvp_score,captured_at
+    SELECT day_index,event_name,alliance_score,opponent_score,is_win,mvp_name,mvp_score,captured_at,outcome_source
     FROM duel_results WHERE cycle_id=? AND cycle_week=? ORDER BY day_index
   `).bind(cycleId, cycleWeek).all();
 
@@ -298,29 +298,37 @@ async function handleDuel(url, env) {
       weeklyScore: Number(row.weekly_score || 0),
       weeklyPosition: Number(row.position || 0),
       dayScores: Array(DAY_COUNT).fill(0),
+      playerDayScoresAvailable: Array(DAY_COUNT).fill(false),
       latestCapture: row.captured_at || ''
     });
   }
   for (const row of dailyResult.results || []) {
     const uid = String(row.uid);
     if (!map.has(uid)) {
-      map.set(uid, { publicId: row.public_id, name: row.current_name, allianceAbbr: '', serverId: 0, weeklyScore: 0, weeklyPosition: 0, dayScores: Array(DAY_COUNT).fill(0), latestCapture: '' });
+      map.set(uid, { publicId: row.public_id, name: row.current_name, allianceAbbr: '', serverId: 0, weeklyScore: 0, weeklyPosition: 0, dayScores: Array(DAY_COUNT).fill(0), playerDayScoresAvailable: Array(DAY_COUNT).fill(false), latestCapture: '' });
     }
     const target = map.get(uid);
     const day = Number(row.day_index || 0);
-    if (day >= 1 && day <= DAY_COUNT) target.dayScores[day - 1] = Number(row.score || 0);
+    if (day >= 1 && day <= DAY_COUNT) {
+      target.dayScores[day - 1] = Number(row.score || 0);
+      target.playerDayScoresAvailable[day - 1] = true;
+    }
     if (String(row.captured_at || '') > target.latestCapture) target.latestCapture = row.captured_at;
   }
   const players = [...map.values()].map(row => ({ ...row, dailySum: row.dayScores.reduce((a, b) => a + b, 0), adjustment: row.weeklyScore - row.dayScores.reduce((a, b) => a + b, 0) }));
   players.sort((a, b) => b.weeklyScore - a.weeklyScore || a.name.localeCompare(b.name));
   players.forEach((row, index) => row.rank = index + 1);
   const calculatedDayTotals = DAY_META.map(day => players.reduce((sum, row) => sum + Number(row.dayScores[day.dayIndex - 1] || 0), 0));
+  const daysWithPlayerScores = new Set((dailyResult.results || []).map(row => Number(row.day_index)));
   const officials = new Map((officialResult.results || []).map(row => [Number(row.day_index), row]));
   const days = DAY_META.map((day, index) => {
     const official = officials.get(day.dayIndex);
     return {
       ...day,
       calculatedTotal: calculatedDayTotals[index],
+      playerScoresAvailable: daysWithPlayerScores.has(day.dayIndex),
+      playerScoresPartial: official?.outcome_source === 'validated_terminal_own_total' &&
+        daysWithPlayerScores.has(day.dayIndex) && calculatedDayTotals[index] !== official.alliance_score,
       officialAllianceScore: official?.alliance_score == null ? null : Number(official.alliance_score),
       opponentScore: official?.opponent_score == null ? null : Number(official.opponent_score),
       isWin: official?.is_win == null ? null : Number(official.is_win),
