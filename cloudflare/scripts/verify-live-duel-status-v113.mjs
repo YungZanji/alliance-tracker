@@ -15,14 +15,18 @@ assert.match(migration, /WHERE outcome_source='current_day_rankings'/);
 
 const outcomeUi = fs.readFileSync(new URL('../public/app-v075.js', import.meta.url), 'utf8');
 assert.match(outcomeUi, /if \(day\.outcomeKnown\)/);
-assert.equal(duelWeekStatus({ pointsWon: 11, pointsLost: 2 }), '11–2 · Week won');
-assert.equal(duelWeekStatus({ pointsWon: 4, pointsLost: 9 }), '4–9 · Week lost');
-assert.equal(duelWeekStatus({ pointsWon: 3, pointsLost: 2 }), '3–2 · Leading');
-assert.equal(duelWeekStatus({ pointsWon: 1, pointsLost: 2 }), '1–2 · Losing');
-assert.equal(duelWeekStatus({ pointsWon: 2, pointsLost: 2 }), '2–2 · Tied');
-assert.equal(duelWeekStatus({ pointsWon: 7, pointsLost: 2 }), '7–2 · Leading');
-assert.equal(duelWeekStatus({ pointsWon: 7, pointsLost: 2, scoringEnded: true }), '7–2 · Week won');
-assert.equal(duelWeekStatus({ pointsWon: 3, pointsLost: 2, scoringEnded: true }), '3–2 · Results pending');
-assert.equal(duelWeekStatus({ pointsWon: 0, pointsLost: 0 }), '0–0 · Awaiting results');
+for (const [pointsWon, pointsLost, scoringEnded, score, label, tone] of [
+  [11, 2, false, '11:2', 'Win', 'win'],
+  [4, 9, false, '4:9', 'Loss', 'loss'],
+  [3, 2, false, '3:2', 'Leading', 'win'],
+  [1, 2, false, '1:2', 'Losing', 'loss'],
+  [2, 2, false, '2:2', 'Tied', ''],
+  [7, 2, false, '7:2', 'Leading', 'win'],
+  [7, 2, true, '7:2', 'Win', 'win'],
+  [3, 2, true, '3:2', 'Results pending', ''],
+  [0, 0, false, '0:0', 'Awaiting results', '']
+]) {
+  assert.deepEqual(duelWeekStatus({ pointsWon, pointsLost, scoringEnded }), { score, label, tone });
+}
 
 console.log('Verified live Duel scores stay unresolved until the day is completed.');

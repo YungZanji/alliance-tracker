@@ -49,7 +49,7 @@ const recovered=sqlite.prepare('SELECT day_index,alliance_score,opponent_score,i
 assert.deepEqual(recovered.map(row=>Object.values(row)),[[1,120,70,null],[4,6795191225,null,null],[5,1984045262,null,null]]);
 assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM duel_daily WHERE day_index=5').get().n,0);
 const {duelWeekStatus}=await import('../../.build-36c/public/duel-week-status.mjs');
-assert.equal(duelWeekStatus({pointsWon:11,pointsLost:2,scoringEnded:true}),'11–2 · Week won');
+assert.deepEqual(duelWeekStatus({pointsWon:11,pointsLost:2,scoringEnded:true}),{score:'11:2',label:'Win',tone:'win'});
 const outcomeUi=fs.readFileSync(new URL('../../.build-36c/public/app-v075.js',import.meta.url),'utf8');
 assert(outcomeUi.includes('duelWeekStatus(outcome)'));
 const rankSource=fs.readFileSync(new URL('../../.build-36c/public/app-v062.js',import.meta.url),'utf8');assert(rankSource.includes('const allianceRank = fallbackAllianceRank;'));

@@ -159,7 +159,8 @@ function decorateDuelOutcomes() {
       const knownCopy = Number(outcome.knownDays || 0)
         ? `${Number(outcome.knownDays)} completed day${Number(outcome.knownDays) === 1 ? '' : 's'} recorded.`
         : 'No completed-day result has been recorded yet.';
-      panel.innerHTML = `<div><span class="eyebrow">DUEL WEEK STATUS</span><strong>${duelWeekStatus(outcome)}</strong></div><div class="duel-week-state-copy">${outcome.secured ? `Week secured on ${escapeHtml(outcome.securedDayName)}. Later days count at ${Math.round(Number(outcome.securedWeekWeight || 0.35) * 100)}% for Contribution scoring.` : knownCopy}</div>`;
+      const { score, label, tone } = duelWeekStatus(outcome);
+      panel.innerHTML = `<div><span class="eyebrow">DUEL WEEK STATUS</span><div class="duel-week-score"><strong>${score}</strong><span class="duel-result-badge ${tone}">${label}</span></div></div><div class="duel-week-state-copy">${outcome.secured ? `Week secured on ${escapeHtml(outcome.securedDayName)}. Later days count at ${Math.round(Number(outcome.securedWeekWeight || 0.35) * 100)}% for Contribution scoring.` : knownCopy}</div>`;
       grid.insertAdjacentElement('afterend', panel);
     }
     grid.dataset.outcomesV094 = '1';
