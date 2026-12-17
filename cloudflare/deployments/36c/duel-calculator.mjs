@@ -19,10 +19,7 @@ export function renderDuelCalculator(main) {
   const families = [
     ['Solo Zombie Creep','Solo Zombie Creep'],
     ['Rally Zombie Boomer','Rally Zombie Boomer'],
-    ['Train','Train Units'],
-    ['Defeat Duel Alliance','Defeat Duel Alliance Units'],
-    ['Defeat','Defeat Units'],
-    ['Own','Own Units Killed']
+    ['Train','Train Units']
   ];
   const bonusPath = '/api/duel-calculator/bonuses';
   main.innerHTML = '<section class="page-head"><div><h1>Points Calculator <small class="calculator-beta">Beta</small></h1></div></section>' +
@@ -33,7 +30,7 @@ export function renderDuelCalculator(main) {
     '<aside class="card duel-calc-summary"><div class="eyebrow">Projected points</div><output class="duel-calc-total" aria-live="polite">0</output><p class="muted duel-calc-target"></p>' +
     '<section class="duel-calc-bonuses" aria-label="Point bonuses"><div class="duel-calc-bonus-title"><strong>Point bonuses</strong>' +
     '<button class="btn" type="button" data-edit-bonuses disabled>Edit bonuses</button></div>' +
-    '<p class="muted duel-calc-bonus-note">All Points Bonus applies to all six days. Bonuses with the same name share one setting.</p>' +
+    '<p class="muted duel-calc-bonus-note">Alliance defaults apply until you edit them. Bonuses with the same name share one setting across days.</p>' +
     '<details class="duel-calc-bonus-help"><summary>Where to find point bonuses</summary><ol>' +
     '<li>In Last Z, open the day’s scoring screen, such as <strong>Hero Progression</strong>.</li>' +
     '<li>Below the reward chests, tap the <strong>ⓘ</strong> beside <strong>Perform any of the following actions to obtain Points</strong>. This opens <strong>Extra Bonus</strong>.</li>' +

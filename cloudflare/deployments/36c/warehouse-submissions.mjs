@@ -172,13 +172,15 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
   let loading=null;
   for (const [key,{label}] of Object.entries(warehouseItems)) {
     const field=document.createElement('label');
+    const icons=document.createElement('span');
+    icons.className='warehouse-field-icons';
+    icons.innerHTML=warehouseIconStrip(key);
     const name=document.createElement('span');
-    name.className='warehouse-item-title';
-    name.innerHTML=warehouseIconStrip(key);
-    name.append(label);
+    name.className='warehouse-field-name';
+    name.textContent=label;
     const input=document.createElement('input');
     Object.assign(input,{className:'input',type:'number',min:'0',max:'1000000000',step:'1',inputMode:'numeric'});
-    field.append(name,input);
+    field.append(icons,name,input);
     find('.warehouse-items').append(field);
     inputs.set(key,input);
   }

@@ -4,6 +4,7 @@ import { duelDays } from './public/duel-calculator-rules.mjs';
 const ownPath = '/api/warehouse';
 const leaderPath = '/api/admin/warehouse';
 const bonusesPath = '/api/duel-calculator/bonuses';
+const defaultBonuses = '(SELECT bonuses_json FROM duel_calculator_bonus_defaults WHERE id=1)';
 const response = (body, status = 200) => Response.json(body, {
   status, headers: { 'cache-control': 'private, no-store' }
 });
@@ -37,7 +38,8 @@ export async function handleWarehouse(request, env, ctx, tracker) {
       return response({ history:results.slice(0,20).map(serialize),next:results.length>20 ? results[19].revision : null });
     }
     const { results } = await env.DB.prepare(`
-      SELECT p.public_id,p.current_name,w.revision,w.updated_at,w.items_json,b.bonuses_json
+      SELECT p.public_id,p.current_name,w.revision,w.updated_at,w.items_json,
+        json_patch(${defaultBonuses},COALESCE(b.bonuses_json,'{}')) AS bonuses_json
       FROM warehouse_submissions w JOIN players p ON p.uid=w.uid
       LEFT JOIN duel_calculator_bonuses b ON b.uid=w.uid
       ORDER BY w.updated_at DESC,p.current_name
@@ -78,8 +80,11 @@ export async function handleWarehouse(request, env, ctx, tracker) {
 
 async function memberBonuses(request,db,uid,origin) {
   if (request.method === 'GET') {
-    const row = await db.prepare('SELECT bonuses_json FROM duel_calculator_bonuses WHERE uid=?').bind(uid).first();
-    return response({ bonuses:row ? JSON.parse(row.bonuses_json) : {} });
+    const row = await db.prepare(`
+      SELECT json_patch(${defaultBonuses},COALESCE(
+        (SELECT bonuses_json FROM duel_calculator_bonuses WHERE uid=?),'{}')) AS bonuses_json
+    `).bind(uid).first();
+    return response({ bonuses:JSON.parse(row.bonuses_json) });
   }
   if (request.method !== 'PUT') return fail('Method not allowed.',405);
   if (request.headers.get('origin') !== origin) return fail('Request is not allowed.',403);
@@ -98,7 +103,7 @@ async function memberBonuses(request,db,uid,origin) {
   const saved = await db.prepare(`
     INSERT INTO duel_calculator_bonuses(uid,bonuses_json) VALUES (?,?)
     ON CONFLICT(uid) DO UPDATE SET bonuses_json=json_patch(duel_calculator_bonuses.bonuses_json,excluded.bonuses_json)
-    RETURNING bonuses_json
+    RETURNING json_patch(${defaultBonuses},bonuses_json) AS bonuses_json
   `).bind(uid,JSON.stringify(bonuses)).first();
   return response({ bonuses:JSON.parse(saved.bonuses_json) });
 }
