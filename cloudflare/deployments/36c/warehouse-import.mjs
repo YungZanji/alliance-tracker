@@ -79,7 +79,7 @@ export function mountWarehouseImport(host, applyDraft) {
     if (url) previewUrls.push(url);
     Object.assign(preview,{ src:url,alt:'Warehouse tile',width:96,height:96,loading:'lazy',decoding:'async' });
     const controls=document.createElement('div');
-    let selected=Boolean(key && reading && minutes && (key!=='fuel' || fuelUnits) && !reading.approximate && !uncertain);
+    let selected=Boolean(key && reading && minutes && (key!=='fuel' || fuelUnits) && !uncertain);
     const confirm=document.createElement('button');
     confirm.type='button';
     confirm.className='btn warehouse-confirm';
@@ -94,7 +94,7 @@ export function mountWarehouseImport(host, applyDraft) {
     source.textContent=[location,
       result.excluded ? 'Likely outside scoring' : !key ? 'Unmatched icon' :
         reviewReasons.includes('Confirm icon') ? 'Suggested icon' : 'Icon matched',
-      ...reviewReasons, ...(reading?.approximate ? ['Abbreviated count'] : [])
+      ...reviewReasons, ...(reading?.approximate ? ['Approximate game display'] : [])
     ].join(' · ');
     const item=document.createElement('select');
     item.className='select';
@@ -201,7 +201,8 @@ export function mountWarehouseImport(host, applyDraft) {
       }
       const icons=warehouseIcons[key];
       const variant=matchedKey===key && file ? file : icons?.length===1 ? icons[0] : null;
-      const identity=usesPackSize(key) ? JSON.stringify([key,units]) :
+      const identity=/^(?:orange|purple|blue)-fragments$/.test(key) ? row :
+        usesPackSize(key) ? JSON.stringify([key,units]) :
         variant ? JSON.stringify([key,variant,units]) : row;
       if (seen.has(identity)) {
         if (seen.get(identity)!==count) {
