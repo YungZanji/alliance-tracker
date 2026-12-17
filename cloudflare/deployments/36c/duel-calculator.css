@@ -7,8 +7,8 @@
 .duel-calc-days [aria-pressed=true] { color: var(--blue); border-color: var(--blue); background: var(--blue-soft); }
 .duel-calc-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(245px, 0.41fr); gap: 16px; align-items: start; }
 .duel-calc-main { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; min-width: 0; }
-.duel-calc-summary { position: sticky; top: 16px; padding: 20px; }
-.duel-calc-total { display: block; color: var(--blue); font-size: clamp(30px, 4.5vw, 46px); font-weight: 800; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.duel-calc-summary { container-type: inline-size; position: sticky; top: 16px; padding: 20px; }
+.duel-calc-total { display: block; color: var(--blue); font-size: clamp(30px, 4.5vw, 46px); font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .duel-calc-summary p { margin: 8px 0 16px; }
 .duel-calc-bonuses { border: 0; padding: 0; margin: 16px 0 0; min-width: 0; }
 .duel-calc-bonuses legend { font-weight: 750; margin-bottom: 8px; }
@@ -65,9 +65,13 @@
 .duel-calc-search { color: var(--muted); font-size: .82rem; max-width: 100%; }
 .duel-calc-item { display: grid; grid-template-columns: minmax(0,1fr) clamp(160px, 32%, 235px); align-items: center; gap: 12px; padding: 10px 16px; border-top: 1px solid var(--line, var(--border)); }
 .duel-calc-item small { display: block; color: var(--muted); font-size: .78rem; }
-.duel-calc-entry { display: grid; grid-template-columns: minmax(0,1fr); gap: 5px; }
-.duel-calc-points { justify-self: end; max-width: 100%; text-align: right; color: var(--blue); overflow-wrap: anywhere; }
+.duel-calc-entry { container-type: inline-size; display: grid; grid-template-columns: minmax(0,1fr); gap: 5px; }
+.duel-calc-points { justify-self: end; max-width: 100%; text-align: right; color: var(--blue); white-space: nowrap; }
 .duel-calc-line { font-size: 1.18em; font-variant-numeric: tabular-nums; }
+@supports (width: 1cqi) {
+  .duel-calc-total { font-size: min(clamp(30px, 4.5vw, 46px), calc(100cqi / (max(1, var(--point-length, 1)) * .78))); }
+  .duel-calc-points { font-size: min(1em, calc(100cqi / (var(--point-length, 4) * .91))); }
+}
 .duel-calc-no-results { padding: 0 16px 12px; }
 .duel-calc-import { padding: 16px; }
 .duel-calc-import > summary { cursor: pointer; font-size: 1.12rem; font-weight: 800; }

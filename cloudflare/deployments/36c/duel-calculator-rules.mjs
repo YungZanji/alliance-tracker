@@ -138,7 +138,8 @@ export const duelDays = [
   name,
   bonuses,
   rows: rows.map(([label, rate, bonus, block, warehouse], id) => ({ id, label, rate, bonus, block, warehouse }))
-    .filter(row=>!row.label.startsWith("Rally Snow Leopard"))
+    .filter(row=>!row.label.startsWith("Rally Snow Leopard") &&
+      !/^(?:Train|Defeat(?: Duel Alliance)?|Own) Lv\. [1-8] Units/.test(row.label))
 }));
 
 export function estimateDuel(day, quantities, bonuses) {
@@ -146,8 +147,10 @@ export function estimateDuel(day, quantities, bonuses) {
   const scores = [];
   let total = 0;
   for (const { id, rate, bonus } of day.rows) {
-    scores[id]=(quantities[id] || 0)*rate*all*(1+(bonuses[bonus] || 0)/100);
+    const raw=(quantities[id] || 0)*rate*all*(1+(bonuses[bonus] || 0)/100);
+    // Ignore tiny floating-point errors around whole scores before rounding up.
+    scores[id]=Math.ceil(raw-Math.min(1e-7,raw*Number.EPSILON*4));
     total+=scores[id];
   }
-  return { scores,total:Math.round(total) };
+  return { scores,total };
 }

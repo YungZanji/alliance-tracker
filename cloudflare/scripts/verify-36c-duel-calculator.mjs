@@ -4,14 +4,14 @@ import { parseWarehouseCount, warehouseSuggestions } from '../deployments/36c/du
 import { warehousePoints } from '../deployments/36c/warehouse-catalog.mjs';
 import { warehouseIcons } from '../deployments/36c/warehouse-icons.mjs';
 
-assert.deepEqual(duelDays.map(day => day.rows.length), [31,9,5,12,15,33]);
+assert.deepEqual(duelDays.map(day => day.rows.length), [31,9,5,12,7,9]);
 for (const day of duelDays) {
   assert.equal(estimateDuel(day, {}, {}).total, 0);
   assert(day.rows.every(row => !row.bonus || day.bonuses.includes(row.bonus)));
 }
 assert.equal(estimateDuel(duelDays[0], { 0: 10, 23: 2 }, { all: 100, golden: 25 }).total, 75500);
 assert.equal(estimateDuel(duelDays[0], { 18: 2, 22: 10 }, { resource: 50, blueprint: 100 }).total, 345);
-assert.equal(estimateDuel(duelDays[1], { 1: 3 }, { structure: 50 }).total, 2);
+assert.equal(estimateDuel(duelDays[1], { 1: 3 }, { structure: 50 }).total, 3);
 assert.equal(estimateDuel(duelDays[2], { 0: 10, 1: 4 }, { all: 100, tech: 100 }).total, 608);
 assert.equal(estimateDuel(duelDays[3], { 5: 1 }, { power: 100 }).total, 470);
 assert.equal(estimateDuel(duelDays[3], { 9: 1, 10: 1 }, { all: 335 }).total, 87000);
@@ -26,7 +26,15 @@ for (let season=1;season<=5;season++) {
   assert.equal(warehousePoints({ [key]:3 },0),0);
 }
 assert.equal(estimateDuel(duelDays[4], { 13: 10 }, { training: 100 }).total, 3060);
-assert.equal(estimateDuel(duelDays[5], { 3: 2, 13: 2, 23: 2 }, { enemy: 100 }).total, 188);
+assert.deepEqual(duelDays[4].rows.filter(row=>row.label.startsWith('Train')).map(row=>row.id),[12,13]);
+assert.deepEqual(duelDays[5].rows.filter(row=>row.label.includes(' Units')).map(row=>row.id),[11,12,21,22,31,32]);
+assert.equal(estimateDuel(duelDays[5], {3:2,11:2,21:1,31:1}, {enemy:100}).total,786);
+const hero=estimateDuel(duelDays[3], {1:411,5:18215}, {all:335,power:100});
+assert.equal(hero.scores[1],3128738);
+assert.equal(hero.scores[5],37240568);
+assert.equal(hero.total,40369306);
+assert.equal(estimateDuel(duelDays[1], {1:1}, {}).total,1);
+assert.equal(estimateDuel(duelDays[3], {1:1}, {all:10}).total,1925);
 const speedups = { 'general-minutes': 10, 'construction-minutes': 20, 'research-minutes': 30,
   'training-minutes': 40, 'healing-minutes': 50 };
 assert.deepEqual([1,2,4,5].map(day => warehousePoints(speedups,day)), [800,900,6000,1500]);
@@ -39,4 +47,4 @@ assert.deepEqual(read(0, 'Random Green Tactical Plugin Chest x 42\nGolden Wrench
 assert.deepEqual(read(1, '5-min Construction Speedup x 8\nConstruction Speedup x 250'), [[0,40]]);
 assert.deepEqual(read(3, 'Enhancement Alloys x 25\nOrange Hero Fragments x 12\nHero Fragment x 88'), [[7,2],[0,12]]);
 assert.deepEqual(read(0, '75\n12\n320'), []);
-console.log('Verified 105 scoring rows across six days, category bonuses, quantity blocks, and warehouse text suggestions.');
+console.log('Verified 73 scoring rows across six days, category bonuses, quantity blocks, and warehouse text suggestions.');

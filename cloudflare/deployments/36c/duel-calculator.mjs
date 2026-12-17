@@ -16,7 +16,14 @@ export function renderDuelCalculator(main) {
   let savedBonuses = {};
   let inventory = {};
   const selectedLevels=new Map();
-  const families=["Solo Zombie Creep","Rally Zombie Boomer"];
+  const families = [
+    ['Solo Zombie Creep','Solo Zombie Creep'],
+    ['Rally Zombie Boomer','Rally Zombie Boomer'],
+    ['Train','Train Units'],
+    ['Defeat Duel Alliance','Defeat Duel Alliance Units'],
+    ['Defeat','Defeat Units'],
+    ['Own','Own Units Killed']
+  ];
   const bonusPath = '/api/duel-calculator/bonuses';
   main.innerHTML = '<section class="page-head"><div><h1>Points Calculator <small class="calculator-beta">Beta</small></h1></div></section>' +
     '<div class="duel-calc"><div class="warehouse-submissions"></div>' +
@@ -130,10 +137,12 @@ export function renderDuelCalculator(main) {
     const result = estimateDuel(duelDays[active], quantities, savedBonuses);
     const total = pointText(result.total);
     if (output.value !== total) output.value = total;
+    output.style.setProperty('--point-length',total.length);
     const gap = 6000000 - result.total;
     targets.textContent = gap > 0 ? pointText(gap) + ' to reach 6M' : '6M daily target reached';
     for (const row of editor.querySelectorAll('[data-line]')) {
       row.textContent = pointText(result.scores[Number(row.dataset.line)]);
+      row.parentElement.style.setProperty('--point-length',row.textContent.length+3);
     }
   }
 
@@ -150,10 +159,11 @@ export function renderDuelCalculator(main) {
   function familyMarkup(family) {
     const variants=duelDays[active].rows.filter(row=>row.label.startsWith(family+' Lv.'));
     const row=variants.find(row=>row.id===selectedLevels.get(family)) ?? variants[0];
-    const selector='<select class="select duel-level" data-family="'+family+'" aria-label="'+family+' level">'+
+    const label=families.find(([prefix])=>prefix===family)[1];
+    const selector='<select class="select duel-level" data-family="'+family+'" aria-label="'+label+' level">'+
       variants.map(variant=>'<option value="'+variant.id+'"'+(variant.id===row.id?' selected':'')+'>'+
-        variant.label.slice(family.length+1)+'</option>').join('')+'</select>';
-    return rowMarkup(row,family,dayQuantities(),selector);
+        variant.label.match(/Lv\. \d+(?:–\d+)?/)[0]+'</option>').join('')+'</select>';
+    return rowMarkup(row,label,dayQuantities(),selector);
   }
 
   function showDay() {
@@ -166,7 +176,7 @@ export function renderDuelCalculator(main) {
     editor.innerHTML='<div class="duel-calc-row-head"><h2>'+day.name+
       '</h2><label class="duel-calc-search">Find an item<input class="input" type="search" placeholder="Search items or actions"></label></div>'+
       '<div class="duel-calc-items">'+day.rows.map(row=>{
-        const family=families.find(name=>row.label.startsWith(name+' Lv.'));
+        const family=families.find(([prefix])=>row.label.startsWith(prefix+' Lv.'))?.[0];
         if (!family) return '<div class="duel-calc-item">'+rowMarkup(row,row.label,quantities)+'</div>';
         if (visibleFamilies.has(family)) return '';
         visibleFamilies.add(family);
