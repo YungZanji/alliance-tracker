@@ -211,6 +211,29 @@ function tileFrame(image,tile) {
   return '';
 }
 
+function ticketPrint(image,tile,tilt) {
+  const crop=canvas(148,78);
+  const ctx=crop.getContext('2d');
+  ctx.translate(74,39);
+  ctx.rotate(tilt);
+  const span=260;
+  ctx.drawImage(image,tile.x,tile.y,tile.size,tile.size,-span*.51,-span*.43,span,span);
+  const imageData=ctx.getImageData(0,0,148,78);
+  const pixels=imageData.data;
+  let green=0;
+  for (let i=0;i<pixels.length;i+=4) {
+    const [r,g,b]=pixels.subarray(i,i+3);
+    if (g>r+12 && g>b+12) green++;
+    const ink=Math.min(pixels[i],pixels[i+1],pixels[i+2])>178 &&
+      Math.max(pixels[i],pixels[i+1],pixels[i+2])-Math.min(pixels[i],pixels[i+1],pixels[i+2])<48;
+    pixels[i]=pixels[i+1]=pixels[i+2]=ink ? 0 : 255;
+    pixels[i+3]=255;
+  }
+  ctx.resetTransform();
+  ctx.putImageData(imageData,0,0);
+  return {crop,green:green/(148*78)};
+}
+
 function textCrop(image,tile,topLabel,threshold,outlined,region) {
   const crop=canvas(256,88);
   const ctx=crop.getContext('2d');
@@ -309,7 +332,7 @@ async function readLabel(worker,image,tile,topLabel,parse) {
     ['7',()=>textCrop(image,tile,topLabel,213,false)],
     ['7',()=>textCrop(image,tile,topLabel,178,false)]
   ];
-  const small=tile.size<145;
+  const small=tile.size<155;
   if (small) {
     passes.splice(1,0,['7',()=>smallTextCrop(image,tile,topLabel,topLabel ? 'outline' : 'glyphs')]);
     passes.push(['8',()=>smallTextCrop(image,tile,topLabel,'contrast')]);
@@ -320,12 +343,27 @@ async function readLabel(worker,image,tile,topLabel,parse) {
     const value=parse(data.text.replace(/\s/g,''));
     if (value == null) continue;
     const id=JSON.stringify(value);
-    const reading=readings.get(id) ?? { value,votes:0 };
+    const reading=readings.get(id) ?? { value,votes:0,confidence:0 };
     reading.votes++;
+    reading.confidence=Math.max(reading.confidence,data.confidence);
     readings.set(id,reading);
-    if (reading.votes===(small ? 3 : 2) && readings.size===1) return { value,agreed:true };
+    const exactLargeCount=small && !topLabel && value.count>=1000 && !value.approximate;
+    if (reading.votes>=(small ? 3 : 2) && readings.size===1 && (!exactLargeCount || reading.confidence>=84)) {
+      return {value,agreed:true};
+    }
   }
   const candidates=[...readings.values()].sort((a,b)=>b.votes-a.votes);
+  if (topLabel && small) {
+    const recovered=new Map();
+    for (const region of [[.33,.068,.34,.18],[.36,.066,.30,.19]]) {
+      const {data}=await worker.read(textCrop(image,tile,true,185,false,region),'7',whitelist);
+      const value=parse(data.text.replace(/\s/g,''));
+      if (value==null || data.confidence<65) continue;
+      const id=JSON.stringify(value);
+      if (recovered.has(id) || (readings.size===1 && readings.has(id))) return {value,agreed:true};
+      recovered.set(id,value);
+    }
+  }
   if (!topLabel) {
     // Resolve conflicting reads using a lower crop and two right-aligned crops.
     // These avoid the icon artwork above and to the left of short quantities.
@@ -350,7 +388,9 @@ async function readLabel(worker,image,tile,topLabel,parse) {
       const strongestAlternative=Math.max(0,...[...recovery.values()].filter(other=>other!==reading).map(other=>other.votes));
       const consensus=reading.votes>=2 && reading.votes>strongestAlternative &&
         (strongestAlternative===0 || reading.votes+(original?.votes ?? 0)>=3);
-      if (consensus && (original || !candidates.some(candidate=>candidate.value.count>=1000))) {
+      const possiblyClipped=candidates.some(candidate=>candidate.value.count>=1000 &&
+        (candidate.votes>=2 || candidate.confidence>=90));
+      if (consensus && (original || !possiblyClipped)) {
         return {value:reading.value,agreed:true};
       }
     }
@@ -452,7 +492,32 @@ async function scan(files,onProgress,signal) {
       for (const [position,tile] of tiles.entries()) {
         if (signal?.aborted) throw signal.reason;
         if (position%4===0) onProgress(index+1,files.length,file.name,position+1,tiles.length);
-        const candidate=matches[position];
+        let candidate=matches[position];
+        // The printed S4 mark distinguishes the ticket from similar gold avatar art.
+        // Only check it when the ticket is already the best warehouse candidate.
+        let verifiedTicket=false;
+        let suggestedTicket=false;
+        if (candidate.keys[0]==='season-4-recruits' && candidate.error<=60 &&
+            (candidate.excluded || candidate.margin<2.5 || candidate.error>41) &&
+            candidate.scoringMargin>=5 && tileFrame(image,tile)==='orange') {
+          let votes=0;
+          for (const [angle,mode] of [[.37,'7'],[.48,'7'],[.37,'8']]) {
+            const {crop,green}=ticketPrint(image,tile,angle);
+            if (green<.20) continue;
+            const {data}=await worker.read(crop,mode,'S12345');
+            if (data.text.replace(/\s/g,'')!=='S4') continue;
+            votes++;
+            if (data.confidence>=65) { verifiedTicket=true; break; }
+          }
+          suggestedTicket=!verifiedTicket && votes>=2;
+          if (verifiedTicket || suggestedTicket) candidate={...candidate,excluded:'',reference:candidate.file};
+        }
+        const bestKey=candidate.keys[0];
+        const fragmentFrame=heroFragment(bestKey) && candidate.error<=46 && candidate.scoringMargin>=10 &&
+          tileFrame(image,tile)===bestKey.split('-')[0];
+        if (fragmentFrame && candidate.excluded && candidate.margin>=-6) {
+          candidate={...candidate,excluded:'',reference:candidate.file};
+        }
         const { keys }=candidate;
         if (equipmentPage && !keys.some(key=>equipmentMaterials.has(key))) {
           ignoredGear++;
@@ -473,7 +538,7 @@ async function scan(files,onProgress,signal) {
         const proposed=keys[0];
         const confidentFragment=heroFragment(proposed) && candidate.error<=44 && candidate.scoringMargin>=5 &&
           tileFrame(image,tile)===proposed.split('-')[0];
-        const looksLikeScoringItem=confidentFragment ||
+        const looksLikeScoringItem=verifiedTicket || suggestedTicket || fragmentFrame || confidentFragment ||
           (speedupPage && speedup(proposed) && candidate.error<=58 && candidate.margin>=1) ||
           (candidate.error<=59 && (candidate.margin>=2 || candidate.error<=45 && candidate.margin>=-2));
         let key=!candidate.excluded && looksLikeScoringItem ? keys[0] : '';
@@ -491,14 +556,18 @@ async function scan(files,onProgress,signal) {
           await readLabel(worker,image,tile,false,parseWarehouseCount);
         previewContext.drawImage(image,tile.x,tile.y,tile.size,tile.size,0,0,96,96);
         const review=[];
-        const confidentFamily=confidentFragment ||
-          (speedup(key) && time.agreed && candidate.error<=55 && candidate.margin>=3) ||
+        const confidentFamily=verifiedTicket || confidentFragment ||
+          (speedup(key) && speedupPage && time.agreed && candidate.error<=58 && candidate.margin>=1) ||
+          (key==='forging-stones' && candidate.error<=43 && candidate.margin>=-2 && candidate.scoringMargin>=18) ||
+          (key==='orange-skill-books' && candidate.error<=37 && candidate.margin>=4 && candidate.scoringMargin>=12) ||
+          (key.startsWith('vehicle-module-') && badgeAgreed && candidate.error<=46 &&
+            candidate.margin>=1 && candidate.scoringMargin>=15) ||
           ((key==='fuel' && fuel.agreed || /^season-[1-5]-recruits$/.test(key)) &&
             candidate.error<=41 && candidate.margin>=2.5 && candidate.scoringMargin>=8);
-        if (key && (!badgeAgreed || (!confidentFamily && (candidate.error>(speedup(key) ? 54 : 41) || candidate.margin<5)))) {
+        if (key && (suggestedTicket || !badgeAgreed || (!confidentFamily && (candidate.error>(speedup(key) ? 54 : 41) || candidate.margin<5)))) {
           review.push('Confirm icon');
         }
-        if (key && (!quantity.agreed || !quantity.value?.count)) review.push('Confirm count');
+        if (key && (!quantity.agreed || !quantity.value?.count || (fragmentFrame && candidate.error>44))) review.push('Confirm count');
         if (!time.agreed) review.push('Confirm duration');
         if (!fuel.agreed) review.push('Confirm fuel per item');
         if (key==='badges') review.push('Badge packs share this icon');
