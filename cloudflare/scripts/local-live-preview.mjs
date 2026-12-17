@@ -99,7 +99,9 @@ export default {
         }
         return wrap(localStatement, []);
       },
-      batch: statements => env.DB.batch(statements.map(statement => localStatements.get(statement) ?? statement)),
+      batch: statements => statements.every(statement => localStatements.has(statement))
+        ? Promise.all(statements.map(statement => statement.all()))
+        : env.DB.batch(statements.map(statement => localStatements.get(statement) ?? statement)),
       exec: sql => env.DB.exec(sql)
     };
 

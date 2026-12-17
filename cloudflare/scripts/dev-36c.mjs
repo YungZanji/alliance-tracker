@@ -41,9 +41,7 @@ if(!fs.existsSync(secretPath)){
 const {pepper,password,uploadToken,salt}=JSON.parse(fs.readFileSync(secretPath,'utf8'));
 if(![pepper,password,uploadToken,salt].every(v=>typeof v==='string'&&/^[a-zA-Z0-9+/=-]+$/.test(v)))throw new Error('Invalid local credentials file.');
 let vars=`ADMIN_PASSWORD_PEPPER=${pepper}\nUPLOAD_TOKEN_36C=${uploadToken}\n`;
-for(const file of ['local-live-preview.mjs']){
- fs.copyFileSync(path.join(root,'scripts',file),path.join(out,file));
-}
+fs.copyFileSync(path.join(root,'scripts/local-live-preview.mjs'),path.join(out,'local-live-preview.mjs'));
 const generated=JSON.parse(fs.readFileSync(config,'utf8'));
 generated.main='./local-live-preview.mjs';
 if(snapshot)generated.d1_databases.push({binding:'SNAPSHOT_DB',database_name:'alliance-tracker-36c-snapshot',database_id:snapshot.databaseId,migrations_dir:'./migrations'});

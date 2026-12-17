@@ -143,7 +143,7 @@ fs.copyFileSync(path.join(root,'deployments/36c/lifetime-contribution.js'),path.
 fs.copyFileSync(path.join(root,'deployments/36c/lifetime-leaderboard.js'),path.join(out,'public/lifetime-leaderboard.js'));
 
 const orderPath=path.join(out,'public/app-v080.js');
-fs.writeFileSync(orderPath,fs.readFileSync(orderPath,'utf8').replace("'Alliance Duel','State Ruler'","'Alliance Duel','Power','Duel League','State Ruler'"));
+fs.writeFileSync(orderPath,fs.readFileSync(orderPath,'utf8').replace("'Alliance Duel','State Ruler'","'Alliance Duel','Points Calculator · Beta','Power','Duel League','State Ruler'"));
 const guidePath=path.join(out,'public/app-v072.js');
 let guide=fs.readFileSync(guidePath,'utf8');
 // Prevent the retained guide extension from mounting navigation or a direct route.
@@ -196,6 +196,51 @@ for (const [before, after] of [
   duelTargetApp = duelTargetApp.replace(before, after);
 }
 fs.writeFileSync(appPath, "import { mountDuelTargets, targetScoreCell } from './duel-target-ui.js';\n" + duelTargetApp);
+
+{
+  fs.copyFileSync(path.join(root,'deployments/36c/warehouse-api.mjs'),path.join(out,'warehouse-api.mjs'));
+  const calculatorFiles = [
+    'duel-calculator.mjs', 'duel-calculator-rules.mjs',
+    'warehouse-catalog.mjs', 'warehouse-icons.mjs', 'warehouse-submissions.mjs',
+    'warehouse-import.mjs', 'warehouse-grid.mjs', 'warehouse-reference.json', 'warehouse-reference.webp',
+    'duel-calculator-ocr.mjs', 'duel-calculator.css'
+  ];
+  for (const file of calculatorFiles) {
+    fs.copyFileSync(path.join(root, 'deployments/36c', file), path.join(out, 'public', file));
+  }
+  fs.cpSync(path.join(root,'deployments/36c/warehouse-icons'),path.join(out,'public/warehouse-icons'),{ recursive:true });
+  const ocrDir = path.join(out,'public/duel-ocr');
+  fs.mkdirSync(ocrDir);
+  for (const file of [
+    'tesseract.js/dist/tesseract.esm.min.js', 'tesseract.js/dist/worker.min.js',
+    'tesseract.js/dist/worker.min.js.LICENSE.txt', 'tesseract.js-core/tesseract-core-lstm.wasm.js',
+    'tesseract.js-core/tesseract-core-simd-lstm.wasm.js',
+    'tesseract.js-core/tesseract-core-relaxedsimd-lstm.wasm.js', '@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz'
+  ]) {
+    fs.copyFileSync(path.join(root,'node_modules',file),path.join(ocrDir,path.basename(file)));
+  }
+  const app = fs.readFileSync(appPath, 'utf8');
+  const routes = "const allowed = [";
+  const duel = "if (route === 'duel') return renderDuelPage();";
+  const calculatorNav = "${navButton('duel', 'Alliance Duel')}";
+  if (![routes, duel, calculatorNav].every(anchor => app.includes(anchor))) throw new Error('Duel calculator mount changed.');
+  const adminMount = "mountAdminSections(document.getElementById('main'));";
+  if (!app.includes(adminMount)) throw new Error('Duel calculator admin mount changed.');
+  const adminSections = path.join(out,'public/admin-sections.js');
+  const sectionList = fs.readFileSync(adminSections,'utf8');
+  const overview = "  { id: 'overview',";
+  if (!sectionList.includes(overview)) throw new Error('Admin section list changed.');
+  fs.writeFileSync(adminSections,sectionList.replace(overview,
+    "  { id: 'warehouse', label: 'Warehouses', selector: '#warehouse-admin' },\n" + overview));
+  fs.writeFileSync(appPath, "import { renderDuelCalculator } from './duel-calculator.mjs';\n" +
+    "import { mountWarehouseAdmin } from './warehouse-submissions.mjs';\n" + app
+    .replace(adminMount, "mountWarehouseAdmin(document.getElementById('main'));\n    " + adminMount)
+    .replace(routes, routes + "'duel-calculator', ")
+    .replace(duel, "if (route === 'duel-calculator') return renderDuelCalculator(main);\n  " + duel)
+    .replace(calculatorNav, calculatorNav + "\n            ${navButton('duel-calculator', 'Points Calculator · Beta')}"));
+  fs.writeFileSync(htmlPath, fs.readFileSync(htmlPath, 'utf8')
+    .replace('</head>', '<link rel="stylesheet" href="/duel-calculator.css">\n</head>'));
+}
 
 fs.copyFileSync(path.join(root, 'deployments/36c/catalog-power.js'), path.join(out, 'catalog-power.js'));
 fs.copyFileSync(path.join(root,'deployments/36c/terminal-duel.js'),path.join(out,'terminal-duel.js'));

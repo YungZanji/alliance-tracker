@@ -1,3 +1,4 @@
+import { handleWarehouse } from './warehouse-api.mjs';
 import { addDuelTargets, adminDuelTargets } from './duel-targets.mjs';
 import { power } from './power.js';
 import { reconcileTerminal, filterResetRanks } from './terminal-duel.js';
@@ -42,6 +43,9 @@ const tracker = {
     if (env.LOCAL_36C_DEV !== '1') {
       const memberResponse = handleMemberPins(request, env, ctx, memberPortal, url.pathname);
       if (memberResponse) return memberResponse;
+    }
+    if (['/api/warehouse','/api/admin/warehouse','/api/duel-calculator/bonuses'].includes(url.pathname)) {
+      return handleWarehouse(request,env,ctx,portal);
     }
     if (['/api/power','/api/admin/power'].includes(url.pathname)) return power(request,env,ctx,portal);
     if (url.pathname === '/api/duel/lifetime-contribution' && request.method === 'GET') {

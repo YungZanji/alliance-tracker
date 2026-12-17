@@ -1,0 +1,278 @@
+import { duelDays } from './duel-calculator-rules.mjs';
+import { warehouseItems, warehousePoints } from './warehouse-catalog.mjs';
+import { warehouseIconStrip } from './warehouse-icons.mjs';
+import { mountWarehouseImport } from './warehouse-import.mjs';
+
+const path = '/api/warehouse';
+const counts = new Intl.NumberFormat();
+const stamp = value => new Date(value).toLocaleString();
+
+async function request(url, options) {
+  const result = await fetch(url, options);
+  const data = await result.json();
+  if (!result.ok) throw new Error(data.error || 'Warehouse request failed.');
+  return data;
+}
+
+function describe(submission) {
+  const view = document.createElement('div');
+  const lines = Object.entries(submission.items);
+  const heading = document.createElement('p');
+  heading.textContent = (lines.length ? 'Submitted ' : 'Cleared ') + stamp(submission.updatedAt);
+  view.append(heading);
+  if (!lines.length) return view;
+  const itemList = document.createElement('ul');
+  for (const [key,count] of lines) {
+    const line = document.createElement('li');
+    const name = document.createElement('span');
+    name.className = 'warehouse-item-title';
+    name.innerHTML = warehouseIconStrip(key);
+    name.append((warehouseItems[key]?.label || key) + ' · ' + counts.format(count));
+    line.append(name);
+    itemList.append(line);
+  }
+  view.append(itemList);
+  return view;
+}
+
+function estimateGrid(submission) {
+  const list=document.createElement('dl');
+  list.className='warehouse-estimates';
+  duelDays.forEach(({name},day)=>{
+    const label=document.createElement('dt');
+    const value=document.createElement('dd');
+    label.textContent=name;
+    value.textContent=counts.format(warehousePoints(submission.items,day,submission.bonuses ?? {}));
+    list.append(label,value);
+  });
+  return list;
+}
+
+function submissionHistory(memberId) {
+  const section=document.createElement('details');
+  section.innerHTML='<summary>Submission history</summary><p role="status"></p><div></div>'+
+    '<button class="btn" type="button" hidden>Load older submissions</button>';
+  const message=section.querySelector('p');
+  const records=section.querySelector('div');
+  const nextPage=section.querySelector('button');
+  let before=null;
+  let loaded=false;
+  async function load() {
+    if (nextPage.disabled) return;
+    nextPage.disabled=true;
+    message.textContent='Loading history…';
+    try {
+      const params=new URLSearchParams({ member:memberId });
+      if (before) params.set('before',before);
+      const { history,next }=await request('/api/admin/warehouse?'+params);
+      for (const submission of history) {
+        const record=document.createElement('details');
+        const title=document.createElement('summary');
+        title.textContent='Revision '+submission.revision+' · '+stamp(submission.updatedAt);
+        const note=document.createElement('p');
+        note.className='muted';
+        note.textContent=submission.bonuses===null ? 'Base points. Bonus settings were unavailable at this revision.' : 'Uses bonuses saved at submission.';
+        record.append(title,note,estimateGrid(submission),describe(submission));
+        records.append(record);
+      }
+      message.textContent=history.length ? '' : 'No submissions found.';
+      loaded=true;
+      before=next;
+      nextPage.hidden=!next;
+    } catch (error) {
+      message.textContent=error.message;
+      nextPage.hidden=false;
+    } finally { nextPage.disabled=false; }
+  }
+  section.ontoggle=()=>{ if (section.open && !loaded) void load(); };
+  nextPage.onclick=load;
+  return section;
+}
+
+export function mountWarehouseAdmin(main) {
+  const panel=document.createElement('section');
+  panel.id='warehouse-admin';
+  panel.className='panel duel-calc-import';
+  panel.innerHTML='<h2>Alliance warehouses</h2><p class="muted">Estimates use each member’s saved bonuses and full inventory for the selected day. Shared items may be used on different days.</p>' +
+    '<div class="duel-calc-tools"><label>Estimate day<select class="select">'+duelDays.map(({name},day)=>
+      '<option value="'+day+'">'+name+'</option>').join('')+'</select></label>'+
+    '<label>Find member<input class="input" type="search"></label><button type="button" class="btn">Reload submissions</button></div>'+
+    '<p role="status"></p><div data-team-list></div>';
+  const refresh=panel.querySelector('button');
+  const message=panel.querySelector('[role=status]');
+  const list=panel.querySelector('[data-team-list]');
+  const search=panel.querySelector('input');
+  const day=panel.querySelector('select');
+  let submissions=[];
+  function render() {
+    const filter=search.value.trim().toLowerCase();
+    const index=Number(day.value);
+    const shown=submissions.filter(entry=>entry.name.toLowerCase().includes(filter)).map(entry=>({
+      entry,points:warehousePoints(entry.items,index,entry.bonuses)
+    })).sort((a,b)=>b.points-a.points || a.entry.name.localeCompare(b.entry.name));
+    list.replaceChildren(...shown.map(({entry,points})=>{
+      const row=document.createElement('details');
+      const summary=document.createElement('summary');
+      const player=document.createElement('strong');
+      const estimate=document.createElement('span');
+      player.textContent=entry.name;
+      estimate.textContent=counts.format(points)+' pts';
+      summary.append(player,estimate);
+      row.append(summary);
+      row.ontoggle=()=>{
+        if (!row.open || row.childElementCount>1) return;
+        row.append(describe(entry),estimateGrid(entry),submissionHistory(entry.memberId));
+      };
+      return row;
+    }));
+    message.textContent=shown.length ? '' : submissions.length ? 'No matching members.' : 'No warehouse submissions yet.';
+  }
+  async function load() {
+    if (refresh.disabled) return;
+    refresh.disabled=true;
+    message.textContent='Loading submissions…';
+    try {
+      ({submissions}=await request('/api/admin/warehouse'));
+      render();
+    } catch (error) { message.textContent=error.message; }
+    finally { refresh.disabled=false; }
+  }
+  refresh.onclick=load;
+  search.oninput=render;
+  day.onchange=render;
+  main.append(panel);
+  const observer=new IntersectionObserver(entries=>{
+    if (!entries.some(entry=>entry.isIntersecting)) return;
+    observer.disconnect();
+    void load();
+  });
+  observer.observe(panel);
+}
+
+export function mountWarehouseSubmissions(host, useWarehouse) {
+  host.innerHTML = '<div data-import></div><details data-warehouse class="panel duel-calc-import" open><summary>My warehouse</summary>' +
+    '<p class="muted">Review or edit your counts, then share them with your leaders.</p>' +
+    '<p data-status role="status"></p><form hidden><div class="duel-calc-tools">' +
+    '<button class="btn btn-primary" type="submit">Submit warehouse to leaders</button></div>' +
+    '<div data-draft-list></div><details data-edit-inventory><summary>Edit warehouse counts</summary><div class="warehouse-items"></div>' +
+    '<div class="duel-calc-tools"><button class="btn" type="button" data-reset>Clear draft</button>' +
+    '<button class="btn" type="button" data-view>Reload submitted counts</button>' +
+    '<button class="btn" type="button" data-clear>Clear submitted warehouse</button></div></details></form>' +
+    '<details><summary>Last submitted</summary><div data-saved></div></details></details>';
+  const find=selector=>host.querySelector(selector);
+  const form=find('form');
+  const status=find('[data-status]');
+  const warehouse=find('[data-warehouse]');
+  const savedView=find('[data-saved]');
+  const draftList=find('[data-draft-list]');
+  const submit=form.querySelector('[type=submit]');
+  const inputs=new Map();
+  let current=null;
+  let pending=null;
+  let loading=null;
+  for (const [key,{label}] of Object.entries(warehouseItems)) {
+    const field=document.createElement('label');
+    const name=document.createElement('span');
+    name.className='warehouse-item-title';
+    name.innerHTML=warehouseIconStrip(key);
+    name.append(label);
+    const input=document.createElement('input');
+    Object.assign(input,{className:'input',type:'number',min:'0',max:'1000000000',step:'1',inputMode:'numeric'});
+    field.append(name,input);
+    find('.warehouse-items').append(field);
+    inputs.set(key,input);
+  }
+  function readDraft() {
+    return Object.fromEntries([...inputs].filter(([,input])=>input.value!=='' && input.validity.valid)
+      .map(([key,input])=>[key,input.valueAsNumber]));
+  }
+  function showDraft(appliedItems) {
+    const items=readDraft();
+    const list=document.createElement('ul');
+    for (const [key,count] of Object.entries(items)) {
+      const row=document.createElement('li');
+      row.textContent=warehouseItems[key].label+' · '+counts.format(count);
+      list.append(row);
+    }
+    draftList.replaceChildren(list.childElementCount ? list : 'Your warehouse draft is empty.');
+    submit.disabled=!list.childElementCount;
+    useWarehouse(items,appliedItems);
+  }
+  function restore(items={}) {
+    for (const [key,input] of inputs) input.value=items[key] ?? '';
+    showDraft();
+  }
+  function show(submission) {
+    current=submission;
+    restore(submission?.items);
+    savedView.replaceChildren(submission ? describe(submission) : 'Nothing submitted yet.');
+  }
+  function run(operation) {
+    if (pending) return pending;
+    for (const field of form.elements) field.disabled=true;
+    status.textContent='Working…';
+    pending=(async ()=>{
+      try { await operation(); }
+      catch (error) { status.textContent=error.message; }
+      finally {
+        pending=null;
+        for (const field of form.elements) field.disabled=false;
+        submit.disabled=!Object.keys(readDraft()).length;
+        find('[data-clear]').disabled=!Object.keys(current?.items || {}).length;
+      }
+    })();
+    return pending;
+  }
+  function load() {
+    if (loading) return loading;
+    loading=run(async ()=>{
+      const data=await request(path);
+      show(data.submission);
+      form.hidden=false;
+      status.textContent='';
+    }).finally(()=>{ loading=null; });
+    return loading;
+  }
+  mountWarehouseImport(find('[data-import]'),async items=>{
+    if (form.hidden) await load();
+    if (form.hidden) throw new Error('Could not load My warehouse. Try applying the scan again.');
+    const previous=readDraft();
+    for (const [key,value] of Object.entries(items)) inputs.get(key).value=value;
+    warehouse.open=true;
+    const needsRecruitReview=previous['prime-recruits'] && !Object.hasOwn(items,'prime-recruits') &&
+      !Object.keys(previous).some(key=>key.startsWith('season-')) && Object.keys(items).some(key=>key.startsWith('season-'));
+    if (needsRecruitReview) find('[data-edit-inventory]').open=true;
+    status.textContent=needsRecruitReview
+      ? 'Review your previous Prime Recruits count. Earlier scans could include seasonal tickets in that total.'
+      : 'Warehouse updated. Review the counts, then submit them to leaders.';
+    showDraft(items);
+    warehouse.querySelector('summary').focus({preventScroll:true});
+    warehouse.scrollIntoView({block:'start'});
+  });
+  function save(items) {
+    return run(async ()=>{
+      const { submission }=await request(path,{
+        method:'PUT',headers:{'content-type':'application/json'},
+        body:JSON.stringify({ revision:current?.revision ?? 0,items })
+      });
+      show(submission);
+      savedView.parentElement.open=true;
+      status.textContent=Object.keys(items).length ? 'Warehouse submitted to leaders.' : 'Submitted warehouse cleared.';
+    });
+  }
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    const items=readDraft();
+    if (Object.keys(items).length) void save(items);
+  });
+  form.addEventListener('input',()=>showDraft());
+  find('[data-reset]').onclick=()=>{ restore(); status.textContent='Draft cleared.'; };
+  find('[data-view]').onclick=load;
+  find('[data-clear]').onclick=()=>{
+    if (window.confirm('Clear all submitted warehouse counts?')) void save({});
+  };
+  warehouse.addEventListener('toggle',()=>{
+    if (warehouse.open && form.hidden) void load();
+  });
+  return { load };
+}

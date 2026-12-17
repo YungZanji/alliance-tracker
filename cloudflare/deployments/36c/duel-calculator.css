@@ -1,0 +1,146 @@
+.duel-calc [hidden] { display: none !important; }
+.duel-calc .input, .duel-calc .select { width: 100%; min-width: 0; }
+.duel-calc-days { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-bottom: 20px; }
+.duel-calc-days .btn { display: grid; align-content: center; text-align: left; min-height: 66px; white-space: normal; }
+.duel-calc-days .btn[aria-pressed=false] { background: var(--card-2); color: var(--text); border-color: var(--line); }
+.duel-calc-days small { color: var(--muted); font-weight: 600; }
+.duel-calc-days [aria-pressed=true] { color: var(--blue); border-color: var(--blue); background: var(--blue-soft); }
+.duel-calc-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(245px, 0.41fr); gap: 16px; align-items: start; }
+.duel-calc-main { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; min-width: 0; }
+.duel-calc-summary { position: sticky; top: 16px; padding: 20px; }
+.duel-calc-total { display: block; color: var(--blue); font-size: clamp(30px, 4.5vw, 46px); font-weight: 800; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.duel-calc-summary p { margin: 8px 0 16px; }
+.duel-calc-bonuses { border: 0; padding: 0; margin: 16px 0 0; min-width: 0; }
+.duel-calc-bonuses legend { font-weight: 750; margin-bottom: 8px; }
+.duel-calc-bonuses label { display: grid; grid-template-columns: 1fr minmax(92px, .6fr); align-items: center; gap: 10px; margin: 6px 0; font-size: .9rem; }
+.duel-calc-bonuses label span { display: flex; align-items: center; gap: 6px; }
+.duel-calc-bonus-title, .duel-calc-bonus-value { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.duel-calc-bonus-value { padding-block: 5px; }
+.duel-calc-bonus-help { margin-block: 10px 14px; }
+.duel-calc-bonus-help summary { cursor: pointer; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.duel-calc-bonus-help ol { padding-inline-start: 1.35em; }
+.duel-calc-bonus-help li + li { margin-block-start: 6px; }
+.duel-calc-bonus-help p { margin-block-end: 0; }
+.duel-calc-bonuses [data-bonus-status]:empty { display: none; }
+.duel-calc .number-stepper {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto !important;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  min-width: 0;
+  overflow: visible;
+}
+.duel-calc .number-stepper .input { border: 1px solid var(--line) !important; border-radius: 10px !important; }
+.duel-calc .number-stepper-buttons {
+  display: flex;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+}
+.duel-calc .number-stepper-buttons button,
+.duel-calc .number-stepper-buttons button:first-child {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card-2);
+  color: var(--text);
+  font-size: 0;
+}
+.duel-calc .number-stepper-buttons button:hover { background: var(--blue-soft); }
+.duel-calc .number-stepper-buttons button::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-top: 2px solid currentColor;
+  border-left: 2px solid currentColor;
+  transform: translateY(2px) rotate(45deg);
+}
+.duel-calc .number-stepper-buttons button:last-child::before { transform: translateY(-2px) rotate(225deg); }
+.duel-calc-row-head { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 12px; padding: 16px; }
+.duel-calc-row-head h2 { margin: 0; }
+.duel-calc-search { color: var(--muted); font-size: .82rem; max-width: 100%; }
+.duel-calc-item { display: grid; grid-template-columns: minmax(0,1fr) clamp(160px, 32%, 235px); align-items: center; gap: 12px; padding: 10px 16px; border-top: 1px solid var(--line, var(--border)); }
+.duel-calc-item small { display: block; color: var(--muted); font-size: .78rem; }
+.duel-calc-entry { display: grid; grid-template-columns: minmax(0,1fr); gap: 5px; }
+.duel-calc-points { justify-self: end; max-width: 100%; text-align: right; color: var(--blue); overflow-wrap: anywhere; }
+.duel-calc-line { font-size: 1.18em; font-variant-numeric: tabular-nums; }
+.duel-calc-no-results { padding: 0 16px 12px; }
+.duel-calc-import { padding: 16px; }
+.duel-calc-import > summary { cursor: pointer; font-size: 1.12rem; font-weight: 800; }
+.duel-calc-import p { margin: 10px 0; }
+.duel-calc-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 10px 0; }
+.duel-calc-tools .select { width: auto; max-width: 100%; }
+.duel-calc-preview canvas { display: block; width: auto; max-width: 100%; max-height: 560px; border: 1px solid var(--line, var(--border)); touch-action: none; cursor: crosshair; }
+.duel-calc-file { display: grid; gap: 6px; font-size: .9rem; }
+.duel-calc-review { display: flex; gap: 10px; align-items: end; margin: 8px 0; }
+.duel-calc-review label { display: grid; gap: 4px; flex: 1; min-width: 0; }
+.duel-calc-raw pre { max-height: 200px; overflow: auto; white-space: pre-wrap; }
+.warehouse-items { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); gap: 12px; }
+.warehouse-items label { display: grid; align-content: end; gap: 4px; }
+.warehouse-item-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.warehouse-icon-strip { display: inline-flex; flex: 0 0 auto; flex-wrap: wrap; max-width: 100%; gap: 4px; }
+.warehouse-icon-strip img { width: 48px; height: 48px; padding: 3px; object-fit: contain; background: var(--card-2); border: 1px solid var(--line); border-radius: 10px; }
+.warehouse-item-title { flex-wrap: wrap; }
+.warehouse-submissions li { margin-block: 4px; }
+.warehouse-submissions details details { margin-top: 12px; }
+.warehouse-import { margin-bottom: 16px; }
+.warehouse-import > input, .warehouse-import > label { display: block; margin: 8px 0; }
+.warehouse-scan-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.warehouse-file-picker { display: grid; gap: 4px; flex: 1 1 230px; min-width: 0; }
+.warehouse-import input[type=file] { display: block; width: 100%; padding: 6px; }
+.warehouse-import input::file-selector-button { margin-inline-end: 8px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card-2); color: var(--text); font: inherit; font-weight: 700; cursor: pointer; }
+.warehouse-import input::file-selector-button:hover { background: var(--blue-soft); }
+.warehouse-scan-row { display: grid; grid-template-columns: clamp(76px,20vw,96px) minmax(0,1fr); gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.warehouse-scan-row img { width: 100%; height: auto; object-fit: contain; border-radius: 10px; border: 1px solid var(--line); }
+.warehouse-scan-row > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.warehouse-scan-row select, .warehouse-scan-row small { max-width: 100%; }
+.warehouse-scan-row small { flex-basis: 100%; overflow-wrap: anywhere; }
+.warehouse-scan-row label:has(input[type=number]) { display: grid; gap: 4px; max-width: 100%; }
+.warehouse-scan-row input[type=number] { width: 100%; }
+@media (max-width: 900px) { .duel-calc-days { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 680px) {
+  .duel-calc-layout { grid-template-columns: minmax(0, 1fr); }
+  .duel-calc-summary { position: static; grid-row: 1; }
+  .duel-calc-item { grid-template-columns: minmax(0,1fr); padding-inline: 10px; gap: 7px; font-size: .88rem; }
+  .duel-calc-row-head { padding-inline: 10px; }
+}
+
+.warehouse-import [data-review], .warehouse-import details { margin-top: 12px; }
+.warehouse-scan-row .input, .warehouse-scan-row .select, .warehouse-confirm { min-height: 46px; }
+.warehouse-scan-row .select { flex: 0 0 100%; min-width: 0; }
+.warehouse-scan-row small { color: var(--muted); }
+.warehouse-scan-row label:has(input[type=number]) { flex: 1 1 95px; min-width: 0; }
+.warehouse-confirm { flex: 1 0 100%; color: var(--text); background: var(--card-2); border: 1px solid var(--line); }
+.warehouse-confirm[aria-pressed=true] { color: var(--gold-text, #e6c98e); background: var(--gold-soft, #2f281b); border-color: currentColor; }
+.warehouse-submissions [data-warehouse], .warehouse-submissions .warehouse-import { scroll-margin-top: 92px; }
+.warehouse-submissions [data-draft-list] ul { columns: 2 180px; padding-inline-start: 1.2rem; }
+@media (max-width: 680px) {
+  .warehouse-scan-row { grid-template-columns: 72px minmax(0,1fr); gap: 8px; }
+  .warehouse-scan-actions > button, .warehouse-apply, .warehouse-submissions form button[type=submit] { width: 100%; min-height: 46px; }
+  .warehouse-import input, .warehouse-import select, .warehouse-items input { font-size: 16px; }
+}
+
+.calculator-beta { font-size: .42em; vertical-align: middle; border: 1px solid var(--line); padding: .32em .6em; border-radius: .45em; color: var(--blue); }
+.duel-scenarios-title { margin: 28px 0 12px; }
+.warehouse-import { border-color: var(--blue); }
+.warehouse-import > summary, [data-warehouse] > summary { min-height: 44px; align-content: center; }
+.warehouse-scan-actions .btn { min-height: 46px; }
+.warehouse-progress { display: block; width: 100%; height: 12px; margin-top: 14px; accent-color: var(--blue); }
+.warehouse-progress[hidden], #warehouse-admin [hidden] { display: none; }
+.duel-grouped-action .duel-level { grid-column: 1; grid-row: 2; max-width: 190px; }
+.duel-grouped-action .duel-calc-entry { grid-column: 2; grid-row: 1 / 3; }
+#warehouse-admin [data-team-list] > details { border-top: 1px solid var(--line); padding-block: 8px; }
+#warehouse-admin [data-team-list] > details > summary { min-height: 44px; align-content: center; cursor: pointer; }
+#warehouse-admin [data-team-list] > details > summary span { float: right; font-variant-numeric: tabular-nums; margin-left: 8px; }
+#warehouse-admin .duel-calc-tools label { display: grid; gap: 4px; max-width: 100%; }
+.warehouse-estimates { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px 10px; }
+.warehouse-estimates dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 680px) {
+  .duel-grouped-action .duel-calc-entry { grid-column: 1; grid-row: 3; }
+  #warehouse-admin .duel-calc-tools label { width: 100%; }
+  #warehouse-admin .duel-calc-tools .select { width: 100%; }
+}

@@ -1,0 +1,555 @@
+import { parseWarehouseCount, startWarehouseReader } from './duel-calculator-ocr.mjs';
+
+const gridColor = [194,185,176];
+const matchSize = 40;
+const speedup = key => key.endsWith('-minutes');
+const equipmentMaterials = new Set(['power-cores','forging-stones','enhancement-alloys','pulse-modules']);
+const speedupTemplate = icon => icon.keys.some(speedup) || /speedup/i.test(icon.label);
+const median = values => values.sort((a,b) => a-b)[Math.floor(values.length/2)];
+
+function canvas(width,height) {
+  if (typeof document==='undefined') return new OffscreenCanvas(width,height);
+  const result = document.createElement('canvas');
+  result.width = width;
+  result.height = height;
+  return result;
+}
+
+// Track the colored rectangles separated by the warehouse panel's neutral gutters.
+export function warehouseTiles(image) {
+  const { width, height } = image;
+  const pixels = image.getContext('2d',{willReadFrequently:true}).getImageData(0,0,width,height).data;
+  const runs = [];
+  const step = Math.max(1,Math.round(width/400));
+  const left = Math.round(width*.025), right = Math.round(width*.975);
+  for (let y=0; y<height; y+=step) {
+    let first = -1;
+    let last = -1;
+    for (let x=left; x<=right; x++) {
+      const at = (y*width+x)*4;
+      const foreground = x<right && (Math.abs(pixels[at]-gridColor[0])>19 ||
+        Math.abs(pixels[at+1]-gridColor[1])>19 || Math.abs(pixels[at+2]-gridColor[2])>19);
+      if (foreground) {
+        if (first<0) first=x;
+        last=x;
+      }
+      if (first<0 || (x-last<=width*.007 && x<right)) continue;
+      const span = last-first+1;
+      if (span>=width*.17 && span<=width*.225) {
+        const track = runs.find(row => y-row.lastY<=step*5 && Math.abs(row.start-first)<width*.019);
+        if (track) {
+          track.x.push(first);
+          track.width.push(span);
+          track.lastY=y;
+        } else {
+          runs.push({ start:first,x:[first],width:[span],y,lastY:y });
+        }
+      }
+      first=-1;
+    }
+  }
+  const seeds=runs.flatMap(track => {
+    const size = median(track.width);
+    const height = track.lastY-track.y+step;
+    return height>=size*.88 && height<=size*1.12 && track.width.length*step>=size*.78
+      ? [{ x:median(track.x), y:track.y, size }] : [];
+  });
+  if (!seeds.length) return [];
+  const columns=Array.from({ length:4 },(_,i) => seeds.filter(tile =>
+    Math.abs((tile.x+tile.size/2)/width-(.15+.235*i))<.10).map(tile=>tile.x));
+  const size=median(seeds.map(tile=>tile.size));
+  const measured=columns.map(values=>values.length ? median(values) : null);
+  const spacing=measured.slice(1).flatMap((x,i) => x!=null && measured[i]!=null ? [x-measured[i]] : []);
+  const pitch=spacing.length ? median(spacing) : width*.235;
+  const offset=median(measured.flatMap((value,index) => value==null ? [] : [value-pitch*index]));
+  const anchor=Math.min(...seeds.map(tile=>tile.y));
+  const phase=median(seeds.map(tile=>tile.y-Math.round((tile.y-anchor)/pitch)*pitch));
+  const background=(x,y) => {
+    if (y<0 || y>=height || x<0 || x>=width) return false;
+    const at=(Math.round(y)*width+Math.round(x))*4;
+    return gridColor.every((color,i)=>Math.abs(pixels[at+i]-color)<=19);
+  };
+  const tiles=[];
+  for (let y=phase; y+size<height; y+=pitch) {
+    for (let i=0;i<4;i++) {
+      const x=measured[i] ?? Math.round(offset+pitch*i);
+      const center=y+size*.50;
+      const gutter=i===3 ? x-(pitch-size)*.5 : x+size+(pitch-size)*.5;
+      if (![center-size*.28,center,center+size*.28].every(row=>background(gutter,row))) continue;
+      const corners=[.08,.92].flatMap(dx=>[.08,.92].map(dy=>background(x+size*dx,y+size*dy)));
+      if (corners.filter(value=>!value).length<3) continue;
+      let top=Math.round(y), edge=-1;
+      for (let row=Math.max(3,top-Math.round(size*.08)); row<=y+size*.08; row++) {
+        const strength=[.10,.22,.38,.62,.78,.90].filter(fraction =>
+          background(x+fraction*size,row-3) && !background(x+fraction*size,row+2)).length;
+        if (strength>edge) {
+          edge=strength;
+          top=row;
+        }
+      }
+      // Require both horizontal edges against the panel. Scrolling can leave
+      // the first or last row visible without its icon or quantity being whole.
+      const bottomEdge=Array.from({ length:Math.round(size*.1)+1 },(_,j)=>
+        Math.round(top+size*.95)+j).some(row=>[.10,.22,.38,.62,.78,.90].filter(fraction =>
+          !background(x+fraction*size,row-3) && background(x+fraction*size,row+2)).length>=4);
+      if (edge>=4 && bottomEdge) tiles.push({ x,y:top,size,column:i });
+    }
+  }
+  return tiles;
+}
+
+let templateCache;
+const iconShapes=[.65,.73,.81,.89,.96];
+
+function samplesFor(icon, context, stamp) {
+  const { width,height }=icon;
+  const data=context.getImageData(0,0,width,height).data;
+  let left=width, top=height, right=0, bottom=0;
+  for (let y=0;y<height;y++) {
+    for (let x=0;x<width;x++) {
+      if (data[(y*width+x)*4+3]<180) continue;
+      left=Math.min(left,x); right=Math.max(right,x);
+      top=Math.min(top,y); bottom=Math.max(bottom,y);
+    }
+  }
+  const trimmedWidth=right-left+1, trimmedHeight=bottom-top+1;
+  return iconShapes.map(span => {
+    const scale=span*matchSize/Math.max(trimmedWidth,trimmedHeight);
+    const w=trimmedWidth*scale, h=trimmedHeight*scale;
+    stamp.clearRect(0,0,matchSize,matchSize);
+    stamp.drawImage(icon,left,top,trimmedWidth,trimmedHeight,(matchSize-w)/2,(matchSize-h)/2,w,h);
+    const { data }=stamp.getImageData(0,0,matchSize,matchSize);
+    const dense=[], sparse=[];
+    for (let y=7;y<30;y++) {
+      for (let x=3;x<matchSize-3;x++) {
+        const at=(y*matchSize+x)*4;
+        if (data[at+3]<220) continue;
+        const pixel=[at,data[at],data[at+1],data[at+2]];
+        dense.push(...pixel);
+        if (x%3===0 && y%3===0) sparse.push(...pixel);
+      }
+    }
+    return { dense:new Uint16Array(dense),sparse:new Uint16Array(sparse) };
+  });
+}
+
+async function templates() {
+  if (templateCache) return templateCache;
+  const asset = new URL('./warehouse-reference.json',import.meta.url);
+  const response=await fetch(asset);
+  if (!response.ok) throw new Error('Warehouse reference unavailable.');
+  const { size,columns,entries }=await response.json();
+  const atlasResponse=await fetch(new URL('./warehouse-reference.webp',import.meta.url));
+  if (!atlasResponse.ok) throw new Error('Warehouse reference image unavailable.');
+  const atlas=await readImage(await atlasResponse.blob());
+  const icon=canvas(size,size);
+  const context=icon.getContext('2d',{willReadFrequently:true});
+  const stamp=canvas(matchSize,matchSize).getContext('2d',{willReadFrequently:true});
+  const reference=entries.map(([file,keys,label],index) => {
+    context.clearRect(0,0,size,size);
+    context.drawImage(atlas,index%columns*size,Math.floor(index/columns)*size,size,size,0,0,size,size);
+    return { file,keys,label,scales:samplesFor(icon,context,stamp) };
+  });
+  atlas.close?.();
+  templateCache=reference;
+  return reference;
+}
+
+const coarseOffsets=[-3,0,3].flatMap(y=>[-2,0,2].map(x=>(y*matchSize+x)*4));
+const exactOffsets=[-4,-2,0,2,4].flatMap(y=>[-3,0,3].map(x=>(y*matchSize+x)*4));
+
+function score(pixels,icon,coarse) {
+  const offsets=coarse ? coarseOffsets : exactOffsets;
+  let best=Infinity;
+  for (let scale=0;scale<icon.scales.length;scale+=coarse ? 2 : 1) {
+    const sample=coarse ? icon.scales[scale].sparse : icon.scales[scale].dense;
+    if (!sample.length) continue;
+    for (const offset of offsets) {
+      let error=0;
+      const cutoff=best*3*sample.length/4;
+      for (let i=0;i<sample.length;i+=4) {
+        const at=sample[i]+offset;
+        const r=pixels[at]-sample[i+1], g=pixels[at+1]-sample[i+2], b=pixels[at+2]-sample[i+3];
+        error+=r*r+g*g+b*b;
+        if (error>=cutoff) break;
+      }
+      best=Math.min(best,error*4/(3*sample.length));
+    }
+  }
+  return Math.sqrt(best);
+}
+
+function match(image,tile,icons,patch) {
+  patch.drawImage(image,tile.x,tile.y,tile.size,tile.size,0,0,matchSize,matchSize);
+  const pixels=patch.getImageData(0,0,matchSize,matchSize).data;
+  const coarse=icons.map(icon => ({ icon,error:score(pixels,icon,true) })).sort((a,b)=>a.error-b.error);
+  const shortlist=[
+    ...coarse.filter(({icon})=>icon.keys.length).slice(0,16),
+    ...coarse.filter(({icon})=>!icon.keys.length).slice(0,20)
+  ];
+  const matches=shortlist.map(({icon:{file,keys,label,...icon}}) =>
+    ({ file,keys,label,error:score(pixels,icon,false) })).sort((a,b)=>a.error-b.error);
+  const best=matches.find(row=>row.keys.length);
+  const excluded=matches.find(row=>!row.keys.length);
+  const competitor=matches.find(other => other.keys.length && !other.keys.some(key => best.keys.includes(key)));
+  const outOfScope=excluded && excluded.error<45 && excluded.error+5<best.error;
+  return { ...best,margin:Math.min(competitor?.error ?? Infinity,excluded?.error ?? Infinity)-best.error,
+           excluded:outOfScope ? excluded.label : '', reference:outOfScope ? excluded.file : best.file };
+}
+
+function textCrop(image,tile,topLabel,threshold,outlined) {
+  const crop=canvas(256,88);
+  const ctx=crop.getContext('2d');
+  ctx.fillStyle='white';
+  ctx.fillRect(0,0,256,88);
+  const [x,y,w,h] = topLabel ? [.21,.050,.58,.22] : [.32,.708,.65,.25];
+  ctx.drawImage(image,tile.x+x*tile.size,tile.y+y*tile.size,w*tile.size,h*tile.size,12,10,232,68);
+  const pixels=ctx.getImageData(12,10,232,68);
+  const original=pixels.data.slice();
+  for (let i=0;i<pixels.data.length;i+=4) {
+    const r=original[i], g=original[i+1], b=original[i+2];
+    const light=Math.min(r,g,b)>=threshold && Math.max(r,g,b)-Math.min(r,g,b)<45;
+    const x=i/4%232, y=Math.floor(i/4/232);
+    const hasOutline = !outlined || [[-6,0],[6,0],[0,-6],[0,6],[-4,-4],[4,-4],[-4,4],[4,4]]
+      .some(([dx,dy]) => {
+        if (x+dx<0 || x+dx>=232 || y+dy<0 || y+dy>=68) return false;
+        const at=((y+dy)*232+x+dx)*4;
+        return Math.max(original[at],original[at+1],original[at+2])<75;
+      });
+    pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=light && hasOutline ? 0 : 255;
+  }
+  ctx.putImageData(pixels,12,10);
+  return crop;
+}
+
+function smallTextCrop(image,tile,topLabel,mode) {
+  const [x,y,width,height]=topLabel ? [.23,.065,.54,.20] : [.30,.722,.67,.23];
+  const inkHeight=92;
+  const inkWidth=Math.round(inkHeight*width/height);
+  const border=16;
+  const crop=canvas(inkWidth+border*2,inkHeight+border*2);
+  const context=crop.getContext('2d');
+  context.fillStyle='white';
+  context.fillRect(0,0,crop.width,crop.height);
+  context.imageSmoothingQuality='high';
+  context.drawImage(image,tile.x+x*tile.size,tile.y+y*tile.size,
+    width*tile.size,height*tile.size,border,border,inkWidth,inkHeight);
+  const pixels=context.getImageData(border,border,inkWidth,inkHeight);
+  const luminance=new Uint8Array(inkWidth*inkHeight);
+  const chroma=new Uint8Array(luminance.length);
+  for (let at=0;at<luminance.length;at++) {
+    const [r,g,b]=pixels.data.subarray(at*4,at*4+3);
+    luminance[at]=Math.round(.299*r+.587*g+.114*b);
+    chroma[at]=Math.max(r,g,b)-Math.min(r,g,b);
+  }
+  for (let row=0;row<inkHeight;row++) {
+    for (let col=0;col<inkWidth;col++) {
+      const at=row*inkWidth+col;
+      let shade=luminance[at];
+      if (mode!=='contrast') {
+        const radius=11;
+        const left=Math.max(0,col-radius), right=Math.min(inkWidth-1,col+radius);
+        const above=Math.max(0,row-radius), below=Math.min(inkHeight-1,row+radius);
+        const edge=Math.min(luminance[row*inkWidth+left],luminance[row*inkWidth+right],
+          luminance[above*inkWidth+col],luminance[below*inkWidth+col]);
+        shade=shade>=175 && chroma[at]<55 && edge<115 ? 255 : 0;
+      } else {
+        shade=Math.max(0,Math.min(255,(shade-132)*2.9));
+      }
+      pixels.data[at*4]=pixels.data[at*4+1]=pixels.data[at*4+2]=255-shade;
+    }
+  }
+  if (mode==='glyphs') trimAboveBaseline(pixels.data,inkWidth,inkHeight);
+  context.putImageData(pixels,border,border);
+  return crop;
+}
+
+// Keep glyphs and punctuation that reach the quantity label's baseline.
+function trimAboveBaseline(pixels,width,height) {
+  const visited=new Uint8Array(width*height);
+  for (let start=0;start<visited.length;start++) {
+    if (visited[start] || pixels[start*4]>=128) continue;
+    const group=[start];
+    visited[start]=1;
+    let bottom=0;
+    for (let index=0;index<group.length;index++) {
+      const at=group[index];
+      const row=Math.floor(at/width), col=at%width;
+      bottom=Math.max(bottom,row);
+      for (const next of [col ? at-1 : -1,col+1<width ? at+1 : -1,at-width,at+width]) {
+        if (next<0 || next>=visited.length || visited[next] || pixels[next*4]>=128) continue;
+        visited[next]=1;
+        group.push(next);
+      }
+    }
+    if (bottom<height*.66 || group.length<8) {
+      for (const at of group) pixels.fill(255,at*4,at*4+4);
+    }
+  }
+}
+
+async function readLabel(worker,image,tile,topLabel,parse) {
+  const whitelist=topLabel ? '0123456789LVlvhHmdD' : '0123456789,.KkMmBb';
+  const passes=[
+    ['7',()=>textCrop(image,tile,topLabel,191,true)],
+    ['7',()=>textCrop(image,tile,topLabel,213,false)],
+    ['7',()=>textCrop(image,tile,topLabel,178,false)]
+  ];
+  const small=tile.size<145;
+  if (small) {
+    passes.splice(1,0,['7',()=>smallTextCrop(image,tile,topLabel,topLabel ? 'outline' : 'glyphs')]);
+    passes.push(['8',()=>smallTextCrop(image,tile,topLabel,'contrast')]);
+  }
+  const readings=new Map();
+  for (const [mode,crop] of passes) {
+    const { data }=await worker.read(crop(),mode,whitelist);
+    const value=parse(data.text.replace(/\s/g,''));
+    if (value == null) continue;
+    const id=JSON.stringify(value);
+    const reading=readings.get(id) ?? { value,votes:0 };
+    reading.votes++;
+    readings.set(id,reading);
+    if (reading.votes===(small ? 3 : 2) && readings.size===1) return { value,agreed:true };
+  }
+  const candidates=[...readings.values()];
+  if (small) candidates.sort((a,b) => b.votes-a.votes);
+  return { value:candidates[0]?.value ?? null,agreed:false };
+}
+
+function duration(text) {
+  const value=/^(1|5|15|3|8|24|120)([mhd])$/i.exec(text);
+  if (!value) return null;
+  const minutes=Number(value[1])*({ m:1,h:60,d:1440 }[value[2].toLowerCase()]);
+  return [1,5,15,60,180,480,1440,7200].includes(minutes) ? minutes : null;
+}
+
+async function readImage(file) {
+  if (typeof createImageBitmap==='function') {
+    try { return await createImageBitmap(file); }
+    catch (error) { if (typeof document==='undefined') throw error; }
+  }
+  const url=URL.createObjectURL(file);
+  try {
+    const image=new Image();
+    image.src=url;
+    await image.decode();
+    return image;
+  } finally { URL.revokeObjectURL(url); }
+}
+
+function tileFingerprint(image,tile,context) {
+  const { x,y,size }=tile;
+  context.drawImage(image,x+size*.05,y+size*.05,size*.90,size*.90,0,0,20,20);
+  return context.getImageData(0,0,20,20).data;
+}
+
+function sameTile(first,second) {
+  let total=0, quantity=0;
+  for (let pixel=0;pixel<400;pixel++) {
+    const at=pixel*4;
+    const difference=Math.abs(first[at]-second[at])+Math.abs(first[at+1]-second[at+1])+
+      Math.abs(first[at+2]-second[at+2]);
+    total+=difference;
+    if (pixel>=280 && pixel%20>=7) quantity+=difference;
+  }
+  return total<=5400 && quantity<=160;
+}
+
+function encodePreview(preview) {
+  const options={ type:'image/jpeg',quality:.82 };
+  return typeof preview.convertToBlob==='function' ? preview.convertToBlob(options) :
+    new Promise(resolve=>preview.toBlob(resolve,options.type,options.quality));
+}
+
+async function scan(files,onProgress,signal) {
+  const [reference,reader]=await Promise.allSettled([templates(),startWarehouseReader()]);
+  if (reader.status==='rejected') throw reader.reason;
+  const worker=reader.value;
+  if (reference.status==='rejected') { await worker.terminate(); throw reference.reason; }
+  const icons=reference.value;
+  const patch=canvas(matchSize,matchSize).getContext('2d',{willReadFrequently:true});
+  const fingerprint=canvas(20,20).getContext('2d',{willReadFrequently:true});
+  const priorImages=[];
+  const stock=new Map();
+  const preview=canvas(96,96);
+  const previewContext=preview.getContext('2d');
+  const results=[];
+  let tileCount=0;
+  let ignoredGear=0;
+  let duplicates=0;
+  try {
+    for (const [index,file] of files.entries()) {
+      if (signal?.aborted) throw signal.reason;
+      onProgress(index+1,files.length,file.name);
+      let bitmap;
+      try { bitmap=await readImage(file); }
+      catch { continue; }
+      const scale=Math.min(1,900/bitmap.width,2400/bitmap.height);
+      const image=canvas(Math.round(bitmap.width*scale),Math.round(bitmap.height*scale));
+      image.getContext('2d',{willReadFrequently:true}).drawImage(bitmap,0,0,image.width,image.height);
+      bitmap.close?.();
+      const tiles=warehouseTiles(image);
+      tileCount+=tiles.length;
+      let matches=[];
+      for (const [position,tile] of tiles.entries()) {
+        if (signal?.aborted) throw signal.reason;
+        if (position%4===0 && typeof document!=='undefined') await new Promise(resolve=>setTimeout(resolve,0));
+        matches.push(match(image,tile,icons,patch));
+      }
+      const equipmentPage=matches.filter(hit=>/^D\d+-/i.test(hit.excluded)).length>=3 &&
+        matches.some(hit=>hit.error<=41 && hit.keys.some(key=>equipmentMaterials.has(key)));
+      const speedMatches=matches.filter(hit=>/speedup/i.test(hit.excluded) ||
+        (hit.error<57 && hit.keys.some(speedup)));
+      if (speedMatches.length>=4 && speedMatches.length>=tiles.length*.60) {
+        const speedIcons=icons.filter(speedupTemplate);
+        matches=tiles.map(tile=>match(image,tile,speedIcons,patch));
+      }
+      const captured=[];
+      const usedDuplicates=new Set();
+      for (const [position,tile] of tiles.entries()) {
+        if (signal?.aborted) throw signal.reason;
+        if (position%4===0) onProgress(index+1,files.length,file.name,position+1,tiles.length);
+        const candidate=matches[position];
+        const { keys }=candidate;
+        if (equipmentPage && !keys.some(key=>equipmentMaterials.has(key))) {
+          ignoredGear++;
+          continue;
+        }
+        if (!candidate.excluded) {
+          const visual=tileFingerprint(image,tile,fingerprint);
+          const duplicate=priorImages.find(previous=>previous.reference===candidate.reference &&
+            previous.column===tile.column && !usedDuplicates.has(previous) && sameTile(visual,previous.visual));
+          if (duplicate) {
+            usedDuplicates.add(duplicate);
+            duplicates++;
+            continue;
+          }
+          captured.push({ visual,reference:candidate.reference,column:tile.column });
+        }
+        const looksLikeScoringItem=candidate.error<=59 && (candidate.margin>=2 ||
+          candidate.error<=45 && candidate.margin>=-2);
+        let key=!candidate.excluded && looksLikeScoringItem ? keys[0] : '';
+        let badgeAgreed=true;
+        if (key && keys.length>1) {
+          const level=await readLabel(worker,image,tile,true,text => /^lv([1-7])$/i.exec(text)?.[1]);
+          key=keys.find(item => item.endsWith('-'+level.value)) ?? '';
+          badgeAgreed=level.agreed;
+        }
+        const time=speedup(key) ? await readLabel(worker,image,tile,true,duration) : { value:1,agreed:true };
+        const fuel=key==='fuel' ? await readLabel(worker,image,tile,true,text => {
+          return /^\d{1,3}$/.test(text) && Number(text)>0 ? Number(text) : null;
+        }) : { value:null,agreed:true };
+        const quantity=candidate.excluded ? { value:null,agreed:false } :
+          await readLabel(worker,image,tile,false,parseWarehouseCount);
+        previewContext.drawImage(image,tile.x,tile.y,tile.size,tile.size,0,0,96,96);
+        const review=[];
+        if (key && (candidate.error>(speedup(key) ? 54 : 41) || candidate.margin<5 || !badgeAgreed)) review.push('Confirm icon');
+        if (key && (!quantity.agreed || !quantity.value?.count)) review.push('Confirm count');
+        if (!time.agreed) review.push('Confirm duration');
+        if (!fuel.agreed) review.push('Confirm fuel per item');
+        if (key==='badges') review.push('Badge packs share this icon');
+        const result={
+          ...candidate,file:key ? candidate.file : null,key,minutes:time.value,reading:quantity.value,
+          fuelUnits:fuel.value,review,
+          preview:await encodePreview(preview),
+          location:file.name+' · tile '+(position+1),
+          uncertain:!key || review.length>0
+        };
+        // Each speedup family and duration is one stock. For other items the
+        // exact reference keeps distinct seasonal, portrait and chest variants.
+        const identity=key && time.agreed && fuel.agreed && badgeAgreed && JSON.stringify([
+          key,speedup(key) ? null : candidate.file,time.value,fuel.value
+        ]);
+        const entries=identity ? stock.get(identity) ?? [] : [];
+        const previous=entries.find(entry=>!entry.images.has(index) &&
+          ((quantity.value && entry.reading?.count===quantity.value.count) ||
+            (speedup(key) && entry.agreed!==quantity.agreed)));
+        if (previous) {
+          duplicates++;
+          previous.images.add(index);
+          if (Number(quantity.agreed)>Number(previous.agreed) ||
+              (quantity.agreed===previous.agreed && review.length<results[previous.position].review.length)) {
+            results[previous.position]=result;
+            Object.assign(previous,{ reading:quantity.value,agreed:quantity.agreed });
+          }
+          continue;
+        }
+        if (identity) {
+          const conflicts=entries.filter(entry=>!entry.images.has(index) && entry.agreed && quantity.agreed &&
+            entry.reading?.count!==quantity.value?.count);
+          if (conflicts.length) {
+            const issue='Different counts in screenshots';
+            review.push(issue);
+            result.uncertain=true;
+            for (const entry of conflicts) {
+              const other=results[entry.position];
+              if (!other.review.includes(issue)) other.review.push(issue);
+              other.uncertain=true;
+            }
+          }
+          entries.push({ images:new Set([index]),reading:quantity.value,agreed:quantity.agreed,position:results.length });
+          stock.set(identity,entries);
+        }
+        results.push(result);
+      }
+      priorImages.push(...captured);
+    }
+  } finally { await worker.terminate(); }
+  return { results,tileCount,ignoredGear,duplicates };
+}
+
+export function scanWarehouse(files,onProgress,signal) {
+  // Firefox can stall when its background scanner starts a nested OCR worker.
+  // Its compatible path yields between batches while OCR runs in a single worker.
+  if (/Firefox\//.test(navigator.userAgent) || typeof Worker!=='function' ||
+      typeof OffscreenCanvas!=='function' || typeof createImageBitmap!=='function') {
+    return scan(files,onProgress,signal);
+  }
+  return new Promise((resolve,reject)=>{
+    let worker;
+    try { worker=new Worker(new URL('./warehouse-grid.mjs',import.meta.url),{ type:'module' }); }
+    catch { resolve(scan(files,onProgress,signal)); return; }
+    let started=false;
+    let timer;
+    const stop=()=>{
+      clearTimeout(timer);
+      signal?.removeEventListener('abort',cancel);
+      worker.terminate();
+    };
+    const cancel=()=>{ stop(); reject(signal.reason); };
+    if (signal?.aborted) { cancel(); return; }
+    signal?.addEventListener('abort',cancel,{ once:true });
+    const watch=()=>{
+      clearTimeout(timer);
+      timer=setTimeout(()=>{ stop(); reject(new Error('The screenshot reader stopped responding.')); },45_000);
+    };
+    watch();
+    worker.onmessage=({ data })=>{
+      watch();
+      if (data.ready) {
+        started=true;
+        worker.postMessage(files);
+      } else if (data.progress) onProgress(...data.progress);
+      else {
+        stop();
+        if (data.error) reject(new Error(data.error));
+        else resolve(data.result);
+      }
+    };
+    worker.onerror=()=>{
+      stop();
+      if (started) reject(new Error('The background screenshot reader stopped.'));
+      else resolve(scan(files,onProgress,signal));
+    };
+  });
+}
+
+if (typeof WorkerGlobalScope!=='undefined' && self instanceof WorkerGlobalScope) {
+  self.onmessage=async ({ data:files })=>{
+    try {
+      const result=await scan(files,(...progress)=>self.postMessage({ progress }));
+      self.postMessage({ result });
+    } catch (error) { self.postMessage({ error:error.message }); }
+  };
+  self.postMessage({ ready:true });
+}
