@@ -292,7 +292,7 @@ fs.writeFileSync(appPath, "import { mountDuelTargets, targetScoreCell } from './
       retry.type = 'button';
       retry.className = 'btn';
       retry.textContent = name + ' unavailable. Retry';
-      retry.onclick = renderAdmin;
+      retry.onclick = () => location.reload();
       main.append(retry);
     }`);
   replace("  if (!state.user?.isAdmin) return navigate('home');\n  try {",
@@ -374,7 +374,7 @@ async function openFeature(load) {
     retry.type = 'button';
     retry.className = 'btn';
     retry.textContent = 'Retry';
-    retry.onclick = () => navigate(state.route, false);
+    retry.onclick = () => location.reload();
     document.getElementById('main').replaceChildren(message, retry);
   }
 }
