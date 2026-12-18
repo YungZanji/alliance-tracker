@@ -156,7 +156,7 @@ export function mountWarehouseAdmin(main) {
 export function mountWarehouseSubmissions(host, useWarehouse) {
   host.innerHTML = '<section class="panel warehouse-guide" aria-label="Warehouse workflow">' +
     '<ol class="warehouse-steps"><li>Scan</li><li>Review</li><li>Apply</li><li>Submit</li></ol>' +
-    '<p data-warehouse-state role="status">Loading warehouse…</p><p data-warehouse-receipt hidden></p></section>' +
+    '<p data-warehouse-state role="status">Loading warehouseâ€¦</p><p data-warehouse-receipt hidden></p></section>' +
     '<div data-import></div><details data-warehouse class="panel duel-calc-import" open><summary>My warehouse</summary>' +
     '<p class="muted">Review or edit your counts, then share them with your leaders.</p>' +
     '<p data-status role="status"></p><button type="button" class="btn" data-retry hidden>Retry loading warehouse</button>' +
@@ -191,16 +191,16 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
     const receipt=find('[data-warehouse-receipt]');
     const saved=Object.keys(current?.items ?? {}).length;
     receipt.hidden=!saved;
-    receipt.textContent=saved ? 'Last submitted '+stamp(current.updatedAt)+' · '+saved+' item counts' : '';
+    receipt.textContent=saved ? 'Last submitted '+stamp(current.updatedAt)+' Â· '+saved+' item counts' : '';
     let step=-1;
     let instruction='Scan screenshots or enter counts in My warehouse.';
     let action, label;
     if (progress?.busy) {
       step=0;
-      instruction='Scanning screenshots on this device…';
+      instruction='Scanning screenshots on this deviceâ€¦';
     } else if (progress?.canApply && !progress.applied) {
       step=progress.review ? 1 : 2;
-      instruction=progress.selected+' confirmed'+(progress.review ? ' · '+progress.review+' to review' : '');
+      instruction=progress.selected+' confirmed'+(progress.review ? ' Â· '+progress.review+' to review' : '');
       if (progress.selected) {
         label='Apply '+progress.selected+' confirmed';
         action=progress.apply;
@@ -209,7 +209,7 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
         action=progress.showReview;
       }
     } else if (pending) {
-      instruction='Updating your warehouse…';
+      instruction='Updating your warehouseâ€¦';
     } else if (!compare.hidden) {
       step=3;
       instruction='A newer submission is available. Your draft is still here.';
@@ -232,7 +232,7 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
     } else if (saved) {
       instruction='Warehouse shared with leaders.';
     } else if (form.hidden) {
-      instruction=retry.hidden ? 'Loading warehouse…' : 'Warehouse unavailable. Try loading it again.';
+      instruction=retry.hidden ? 'Loading warehouseâ€¦' : 'Warehouse unavailable. Try loading it again.';
       if (!retry.hidden) {
         label='Retry loading warehouse';
         action=()=>retry.click();
