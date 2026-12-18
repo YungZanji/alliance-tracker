@@ -71,7 +71,8 @@ export function warehouseTiles(image) {
     return gridColor.every((color,i)=>Math.abs(pixels[at+i]-color)<=19);
   };
   const tiles=[];
-  for (let y=phase; y+size<height; y+=pitch) {
+  // A high-contrast icon can interrupt the colored runs in the first row.
+  for (let y=phase-Math.floor(phase/pitch)*pitch; y+size<height; y+=pitch) {
     for (let i=0;i<4;i++) {
       const x=measured[i] ?? Math.round(offset+pitch*i);
       const center=y+size*.50;
@@ -93,10 +94,40 @@ export function warehouseTiles(image) {
       const bottomEdge=Array.from({ length:Math.round(size*.1)+1 },(_,j)=>
         Math.round(top+size*.95)+j).some(row=>[.10,.22,.38,.62,.78,.90].filter(fraction =>
           !background(x+fraction*size,row-3) && background(x+fraction*size,row+2)).length>=4);
-      if (edge>=4 && bottomEdge) tiles.push({ x,y:top,size,column:i });
+      // The lighter surround outside the scroll panel can resemble a tile edge.
+      // Require the gutter to stay inside the panel at both ends of the tile.
+      const panelPixel=row => {
+        const at=(Math.round(row)*width+Math.round(gutter))*4;
+        return gridColor.every((color,i)=>Math.abs(pixels[at+i]-color)<=12);
+      };
+      if (edge>=4 && bottomEdge && [top+size*.03,top+size*.81,top+size*.96].every(panelPixel)) {
+        tiles.push({ x,y:top,size,column:i });
+      }
     }
   }
   return tiles;
+}
+
+function selectedWarehouseTab(image,firstTileY) {
+  const { width }=image;
+  if (firstTileY<=width*.055) return '';
+  const { data }=image.getContext('2d',{willReadFrequently:true}).getImageData(0,0,width,firstTileY);
+  const tabNames=['items','hero','equipment','resources','speedup'];
+  let previous=-1;
+  let streak=0;
+  for (let y=Math.round(width*.055);y<firstTileY;y++) {
+    const shades=tabNames.map((_,i)=> {
+      const at=(y*width+Math.round(width*(.035+.198*i)))*4;
+      return { light:data[at]>192 && data[at+1]>185 && data[at+2]>176,
+        dark:data[at]<85 && data[at+1]<75 && data[at+2]<65 };
+    });
+    const selected=shades.findIndex(shade=>shade.light);
+    const unique=selected>=0 && shades.filter(shade=>shade.dark).length===4 ? selected : -1;
+    streak=unique>=0 && unique===previous ? streak+1 : 0;
+    if (streak>=Math.ceil(width*.003)) return tabNames[unique];
+    previous=unique;
+  }
+  return '';
 }
 
 let templateCache;
@@ -472,6 +503,9 @@ async function scan(files,onProgress,signal) {
       bitmap.close?.();
       const tiles=warehouseTiles(image);
       tileCount+=tiles.length;
+      if (!tiles.length) continue;
+      const tab=selectedWarehouseTab(image,tiles[0].y);
+      if (tab==='resources') continue;
       let matches=[];
       for (const [position,tile] of tiles.entries()) {
         if (signal?.aborted) throw signal.reason;
@@ -482,7 +516,7 @@ async function scan(files,onProgress,signal) {
         matches.some(hit=>hit.error<=41 && hit.keys.some(key=>equipmentMaterials.has(key)));
       const speedMatches=matches.filter(hit=>/speedup/i.test(hit.excluded) ||
         (hit.error<57 && hit.keys.some(speedup)));
-      const speedupPage=speedMatches.length>=4 && speedMatches.length>=tiles.length*.60;
+      const speedupPage=tab==='speedup' || speedMatches.length>=4 && speedMatches.length>=tiles.length*.60;
       if (speedupPage) {
         const speedIcons=icons.filter(speedupTemplate);
         matches=tiles.map(tile=>match(image,tile,speedIcons,patch));
@@ -513,10 +547,18 @@ async function scan(files,onProgress,signal) {
           if (verifiedTicket || suggestedTicket) candidate={...candidate,excluded:'',reference:candidate.file};
         }
         const bestKey=candidate.keys[0];
-        const fragmentFrame=heroFragment(bestKey) && candidate.error<=46 && candidate.scoringMargin>=10 &&
-          tileFrame(image,tile)===bestKey.split('-')[0];
-        if (fragmentFrame && candidate.excluded && candidate.margin>=-6) {
+        const frame=tileFrame(image,tile);
+        const fragmentFrame=heroFragment(bestKey) && candidate.error<=(tab==='hero' ? 49 : 46) &&
+          candidate.scoringMargin>=10 && frame===bestKey.split('-')[0];
+        if (fragmentFrame && candidate.excluded && candidate.margin>=(tab==='hero' ? -10 : -6)) {
           candidate={...candidate,excluded:'',reference:candidate.file};
+        }
+        let verifiedModule=false;
+        if (tab==='items' && candidate.excluded && bestKey==='vehicle-module-4' && frame==='purple' &&
+            candidate.error<=51 && candidate.scoringMargin>=12 && candidate.margin>=-9) {
+          const level=await readLabel(worker,image,tile,true,text => /^lv([1-7])$/i.exec(text)?.[1]);
+          verifiedModule=level.agreed && level.value==='4';
+          if (verifiedModule) candidate={...candidate,excluded:'',reference:candidate.file};
         }
         const { keys }=candidate;
         if (equipmentPage && !keys.some(key=>equipmentMaterials.has(key))) {
@@ -537,11 +579,17 @@ async function scan(files,onProgress,signal) {
         }
         const proposed=keys[0];
         const confidentFragment=heroFragment(proposed) && candidate.error<=44 && candidate.scoringMargin>=5 &&
-          tileFrame(image,tile)===proposed.split('-')[0];
-        const looksLikeScoringItem=verifiedTicket || suggestedTicket || fragmentFrame || confidentFragment ||
+          frame===proposed.split('-')[0];
+        const pluginFrame=/^(green|blue|purple|orange)-plugin$/.test(proposed) && frame===proposed.split('-')[0] &&
+          candidate.error<=43 && candidate.scoringMargin>=8 && candidate.margin>=-5;
+        const fuelFrame=proposed==='fuel' && ['purple','green'].includes(frame) && candidate.error<=40 &&
+          candidate.scoringMargin>=18 && candidate.margin>=-5;
+        const looksLikeScoringItem=verifiedTicket || suggestedTicket || verifiedModule || fragmentFrame || confidentFragment ||
+          pluginFrame || fuelFrame ||
           (speedupPage && speedup(proposed) && candidate.error<=58 && candidate.margin>=1) ||
           (candidate.error<=59 && (candidate.margin>=2 || candidate.error<=45 && candidate.margin>=-2));
         let key=!candidate.excluded && looksLikeScoringItem ? keys[0] : '';
+        if (key==='wrenches' && frame && frame!=='orange') key='';
         let badgeAgreed=true;
         if (key && keys.length>1) {
           const level=await readLabel(worker,image,tile,true,text => /^lv([1-7])$/i.exec(text)?.[1]);
@@ -552,6 +600,7 @@ async function scan(files,onProgress,signal) {
         const fuel=key==='fuel' ? await readLabel(worker,image,tile,true,text => {
           return /^\d{1,3}$/.test(text) && Number(text)>0 ? Number(text) : null;
         }) : { value:null,agreed:true };
+        if (key==='fuel' && fuelFrame && candidate.margin<-2 && ![10,50].includes(fuel.value)) key='';
         const quantity=candidate.excluded ? { value:null,agreed:false } :
           await readLabel(worker,image,tile,false,parseWarehouseCount);
         previewContext.drawImage(image,tile.x,tile.y,tile.size,tile.size,0,0,96,96);
