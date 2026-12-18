@@ -6,7 +6,7 @@ const imageTypes = new Set(['image/png','image/jpeg','image/webp']);
 const maxCount = 1_000_000_000;
 const usesPackSize = key => key==='fuel' || key.endsWith('-minutes');
 
-export function mountWarehouseImport(host, applyDraft) {
+export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null) {
   host.innerHTML = '<details class="panel duel-calc-import warehouse-import" open><summary>Import warehouse screenshots</summary>' +
     '<p class="muted">Add up to 10 screenshots. Keep each item fully visible in at least one. Images stay on this device.</p>' +
     '<div class="warehouse-scan-actions"><label class="warehouse-file-picker">Screenshot files <input class="input" type="file" multiple accept="image/png,image/jpeg,image/webp"></label>' +
@@ -39,6 +39,25 @@ export function mountWarehouseImport(host, applyDraft) {
   let previewUrls=[];
   let resultsOutside=[];
   let activeScan;
+  let previousConfirmations=new Set();
+  let confirmationStorageKey='';
+
+  function saveConfirmations() {
+    if (!confirmationStorageKey) return;
+    try { localStorage.setItem(confirmationStorageKey,JSON.stringify([...previousConfirmations].slice(-300))); }
+    catch { /* Keep the current scan usable if browser storage is unavailable. */ }
+  }
+
+  async function confirmationFingerprint(result) {
+    if (!confirmationStorageKey || !result.uncertain || !result.key || result.key==='badges' ||
+        result.excluded || !result.reading || !result.preview) return null;
+    try {
+      const fields=JSON.stringify([result.key,result.file,result.reading,result.minutes,result.fuelUnits]);
+      const bytes=await new Blob([fields,'\n',result.preview]).arrayBuffer();
+      const hash=await crypto.subtle.digest('SHA-256',bytes);
+      return Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
+    } catch { return null; }
+  }
   const main=host.closest('main');
   if (main) {
     const pageObserver=new MutationObserver(()=>{
@@ -74,7 +93,7 @@ export function mountWarehouseImport(host, applyDraft) {
     progress.removeAttribute('value');
   }
 
-  function previewRow(result) {
+  function previewRow(result, fingerprint=null) {
     const { key,reading,minutes,fuelUnits,location,uncertain,review:reviewReasons }=result;
     const row=document.createElement('div');
     row.className='warehouse-scan-row';
@@ -83,7 +102,8 @@ export function mountWarehouseImport(host, applyDraft) {
     if (url) previewUrls.push(url);
     Object.assign(preview,{ src:url,alt:'Warehouse tile',width:96,height:96,loading:'lazy',decoding:'async' });
     const controls=document.createElement('div');
-    let selected=Boolean(key && reading && minutes && (key!=='fuel' || fuelUnits) && !uncertain);
+    const recognized=Boolean(fingerprint && previousConfirmations.has(fingerprint));
+    let selected=Boolean(key && reading && minutes && (key!=='fuel' || fuelUnits) && (!uncertain || recognized));
     const confirm=document.createElement('button');
     confirm.type='button';
     confirm.className='btn warehouse-confirm';
@@ -98,7 +118,8 @@ export function mountWarehouseImport(host, applyDraft) {
     source.textContent=[location,
       result.excluded ? 'Likely outside scoring' : !key ? 'Unmatched icon' :
         reviewReasons.includes('Confirm icon') ? 'Suggested icon' : 'Icon matched',
-      ...reviewReasons, ...(reading?.approximate ? ['Approximate game display'] : [])
+      ...(recognized ? ['Previously confirmed on this device'] : reviewReasons),
+      ...(reading?.approximate ? ['Approximate game display'] : [])
     ].join(' · ');
     const item=document.createElement('select');
     item.className='select';
@@ -120,22 +141,28 @@ export function mountWarehouseImport(host, applyDraft) {
       durationLabel.hidden=!usesPackSize(item.value);
       unitLabel.textContent=item.value==='fuel' ? 'Fuel per item' : 'Minutes each';
     }
-    item.onchange=() => { length.value=''; showPackSize(); setConfirmed(false); };
-    quantity.oninput=length.oninput=()=>setConfirmed(false);
+    function clearConfirmation() {
+      if (fingerprint && previousConfirmations.delete(fingerprint)) saveConfirmations();
+      setConfirmed(false);
+    }
+    item.onchange=() => { length.value=''; showPackSize(); clearConfirmation(); };
+    quantity.oninput=length.oninput=clearConfirmation;
     confirm.onclick=()=>{
       if (!selected && (!item.value || !quantity.value || !quantity.checkValidity() ||
         (usesPackSize(item.value) && (!length.value || !length.checkValidity())))) {
         status.textContent='Choose an item and enter its count and any pack size first.';
         return;
       }
-      setConfirmed(!selected);
+      if (selected) clearConfirmation();
+      else setConfirmed(true);
       status.textContent='';
     };
     showPackSize();
     controls.append(source,item,countLabel,durationLabel,confirm);
     row.append(preview,controls);
     (result.excluded ? excludedTiles : !key ? manual : selected ? ready : review).append(row);
-    return { selected:()=>selected,row,item,quantity,length,file:result.file,matchedKey:key };
+    return { selected:()=>selected,row,item,quantity,length,file:result.file,matchedKey:key, fingerprint,
+      originalCount:reading?.count, originalUnits:key==='fuel' ? fuelUnits : minutes };
   }
 
   fileInput.onchange=reset;
@@ -157,9 +184,21 @@ export function mountWarehouseImport(host, applyDraft) {
         progress.value=Math.min(99,Math.floor(100*(index-1+(tile ? (tile-1)/tileTotal : 0))/total));
         status.textContent='Screenshot '+index+' of '+total+' · '+progress.value+'%';
       },activeScan.signal);
+      const memberId=getMemberId();
+      confirmationStorageKey=memberId ? 'warehouse-scan-confirmations-v1:'+memberId : '';
+      previousConfirmations=new Set();
+      if (confirmationStorageKey) {
+        try {
+          const saved=JSON.parse(localStorage.getItem(confirmationStorageKey));
+          if (Array.isArray(saved)) previousConfirmations=new Set(saved);
+        } catch { /* A scan can run without remembered confirmations. */ }
+      }
+      const candidates=results.filter(result=>!result.excluded);
+      const fingerprints=await Promise.all(candidates.map(confirmationFingerprint));
+      if (activeScan.signal.aborted) return;
       progress.value=100;
       resultsOutside=results.filter(result=>result.excluded);
-      edits=results.filter(result=>!result.excluded).map(previewRow);
+      edits=candidates.map((result,index)=>previewRow(result,fingerprints[index]));
       reviewWrap.hidden=!review.childElementCount;
       confirmed.hidden=!ready.childElementCount;
       confirmed.querySelector('summary').textContent='Ready to apply ('+ready.childElementCount+')';
@@ -188,13 +227,14 @@ export function mountWarehouseImport(host, applyDraft) {
     }
   };
   excluded.ontoggle=()=>{
-    if (excluded.open && !excludedTiles.childElementCount) edits.push(...resultsOutside.map(previewRow));
+    if (excluded.open && !excludedTiles.childElementCount) edits.push(...resultsOutside.map(result=>previewRow(result)));
   };
   apply.onclick=async () => {
     applyStatus.textContent='';
     const totals={};
     const seen=new Map();
-    for (const { selected,row,item,quantity,length,file,matchedKey } of edits) {
+    const confirmedFingerprints=[];
+    for (const { selected,row,item,quantity,length,file,matchedKey,fingerprint,originalCount,originalUnits } of edits) {
       if (!selected()) continue;
       const key=item.value;
       const count=quantity.valueAsNumber;
@@ -220,6 +260,9 @@ export function mountWarehouseImport(host, applyDraft) {
       }
       seen.set(identity,count);
       totals[key]=(totals[key] ?? 0)+count*units;
+      if (fingerprint && matchedKey===key && originalCount===count && originalUnits===units) {
+        confirmedFingerprints.push(fingerprint);
+      }
       if (totals[key]>maxCount) {
         applyStatus.textContent='The total for '+warehouseItems[key].label+' is too large.';
         return;
@@ -232,6 +275,11 @@ export function mountWarehouseImport(host, applyDraft) {
     apply.disabled=true;
     try {
       await applyDraft(totals);
+      for (const fingerprint of confirmedFingerprints) {
+        previousConfirmations.delete(fingerprint);
+        previousConfirmations.add(fingerprint);
+      }
+      if (confirmedFingerprints.length) saveConfirmations();
       applyStatus.textContent='Applied '+Object.keys(totals).length+' counts to My warehouse.';
     } catch (error) { applyStatus.textContent=error.message; }
     finally { apply.disabled=false; }

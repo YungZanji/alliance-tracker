@@ -51,7 +51,7 @@ export async function handleWarehouse(request, env, ctx, tracker) {
   if (url.pathname === bonusesPath) return memberBonuses(request,env.DB,player.uid,url.origin);
   if (request.method === 'GET') {
     const saved = await env.DB.prepare('SELECT * FROM warehouse_submissions WHERE uid=?').bind(player.uid).first();
-    return response({ submission: serialize(saved), canViewTeam: user.isAdmin });
+    return response({ submission: serialize(saved), canViewTeam: user.isAdmin, memberId: user.publicId });
   }
   if (request.method !== 'PUT') return fail('Method not allowed.', 405);
   if (request.headers.get('origin') !== url.origin) return fail('Request is not allowed.', 403);
