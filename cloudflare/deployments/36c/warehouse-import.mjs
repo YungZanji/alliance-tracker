@@ -11,13 +11,15 @@ export function mountWarehouseImport(host, applyDraft) {
     '<p class="muted">Add up to 10 screenshots. Keep each item fully visible in at least one. Images stay on this device.</p>' +
     '<div class="warehouse-scan-actions"><label class="warehouse-file-picker">Screenshot files <input class="input" type="file" multiple accept="image/png,image/jpeg,image/webp"></label>' +
     '<button type="button" class="btn btn-primary" data-scan>Scan screenshots</button></div>' +
-    '<progress class="warehouse-progress" max="100" aria-label="Screenshot scan progress" hidden></progress><p role="status"></p><button type="button" class="btn btn-primary warehouse-apply" data-apply hidden>Apply confirmed items to My warehouse</button>' +
+    '<progress class="warehouse-progress" max="100" aria-label="Screenshot scan progress" hidden></progress><p role="status"></p>' +
     '<details data-confirmed hidden><summary>Ready to apply</summary><div data-ready></div></details>' +
     '<div data-review-wrap hidden><h3>Needs review</h3><div data-review></div></div>' +
     '<details data-unmatched hidden>' +
     '<summary>Unmatched tiles</summary><p class="muted">Pick an item, check its count, and tap Confirm tile.</p>' +
     '<div data-manual></div></details><details data-excluded hidden><summary>Outside the scoring list</summary>' +
-    '<div data-excluded-tiles></div></details></details>';
+    '<div data-excluded-tiles></div></details>' +
+    '<div role="status" data-apply-status></div>' +
+    '<button type="button" class="btn btn-primary warehouse-apply" data-apply hidden>Apply confirmed items to My warehouse</button></details>';
   const fileInput=host.querySelector('input');
   const scan=host.querySelector('[data-scan]');
   const review=host.querySelector('[data-review]');
@@ -29,6 +31,7 @@ export function mountWarehouseImport(host, applyDraft) {
   const excluded=host.querySelector('[data-excluded]');
   const excludedTiles=host.querySelector('[data-excluded-tiles]');
   const apply=host.querySelector('[data-apply]');
+  const applyStatus=host.querySelector('[data-apply-status]');
   const status=host.querySelector('[role=status]');
   const progress=host.querySelector('progress');
   let edits=[];
@@ -64,6 +67,7 @@ export function mountWarehouseImport(host, applyDraft) {
     excluded.open=false;
     confirmed.open=false;
     apply.hidden=true;
+    applyStatus.textContent='';
     scan.disabled=!fileInput.files.length;
     status.textContent='';
     progress.hidden=true;
@@ -187,6 +191,7 @@ export function mountWarehouseImport(host, applyDraft) {
     if (excluded.open && !excludedTiles.childElementCount) edits.push(...resultsOutside.map(previewRow));
   };
   apply.onclick=async () => {
+    applyStatus.textContent='';
     const totals={};
     const seen=new Map();
     for (const { selected,row,item,quantity,length,file,matchedKey } of edits) {
@@ -196,7 +201,7 @@ export function mountWarehouseImport(host, applyDraft) {
       const units=usesPackSize(key) ? length.valueAsNumber : 1;
       if (!key || !Number.isSafeInteger(count) || !quantity.checkValidity() ||
           !Number.isSafeInteger(units) || units<1 || units>7200 || count*units>maxCount) {
-        status.textContent='Complete each selected tile with a valid item, count, and any required duration or fuel amount.';
+        applyStatus.textContent='Complete each selected tile with a valid item, count, and any required duration or fuel amount.';
         return;
       }
       const icons=warehouseIcons[key];
@@ -206,7 +211,7 @@ export function mountWarehouseImport(host, applyDraft) {
         variant ? JSON.stringify([key,variant,units]) : row;
       if (seen.has(identity)) {
         if (seen.get(identity)!==count) {
-          status.textContent='Two confirmed tiles for '+warehouseItems[key].label+' show different counts. Keep the most recent reading confirmed.';
+          applyStatus.textContent='Two confirmed tiles for '+warehouseItems[key].label+' show different counts. Keep the most recent reading confirmed.';
           row.closest('details').open=true;
           row.scrollIntoView({block:'center'});
           return;
@@ -216,19 +221,19 @@ export function mountWarehouseImport(host, applyDraft) {
       seen.set(identity,count);
       totals[key]=(totals[key] ?? 0)+count*units;
       if (totals[key]>maxCount) {
-        status.textContent='The total for '+warehouseItems[key].label+' is too large.';
+        applyStatus.textContent='The total for '+warehouseItems[key].label+' is too large.';
         return;
       }
     }
     if (!seen.size) {
-      status.textContent='Confirm at least one tile to apply.';
+      applyStatus.textContent='Confirm at least one tile to apply.';
       return;
     }
     apply.disabled=true;
     try {
       await applyDraft(totals);
-      status.textContent='Applied '+Object.keys(totals).length+' counts to My warehouse.';
-    } catch (error) { status.textContent=error.message; }
+      applyStatus.textContent='Applied '+Object.keys(totals).length+' counts to My warehouse.';
+    } catch (error) { applyStatus.textContent=error.message; }
     finally { apply.disabled=false; }
   };
   return () => {

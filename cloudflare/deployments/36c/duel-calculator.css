@@ -117,6 +117,7 @@
 }
 
 .warehouse-import [data-review], .warehouse-import details { margin-top: 12px; }
+.warehouse-import [data-apply-status]:not(:empty), .warehouse-apply { margin-top: 12px; }
 .warehouse-scan-row .input, .warehouse-scan-row .select, .warehouse-confirm { min-height: 46px; }
 .warehouse-scan-row .select { flex: 0 0 100%; min-width: 0; }
 .warehouse-scan-row small { color: var(--muted); }
