@@ -1,6 +1,6 @@
 import { duelDays } from './duel-calculator-rules.mjs';
 import { warehouseItems, warehousePoints } from './warehouse-catalog.mjs';
-import { warehouseIconStrip } from './warehouse-icons.mjs';
+import { warehouseIcons, warehouseIconStrip } from './warehouse-icons.mjs';
 import { mountWarehouseImport } from './warehouse-import.mjs';
 
 const path = '/api/warehouse';
@@ -39,15 +39,53 @@ function describe(submission) {
   return view;
 }
 
-function estimateGrid(submission) {
+function inventoryTiles(submission) {
+  const view = document.createElement('div');
+  const entries = Object.entries(submission.items);
+  if (!entries.length) {
+    view.textContent = 'This warehouse was cleared.';
+    return view;
+  }
+
+  const grid = document.createElement('ul');
+  grid.className = 'warehouse-tile-grid';
+  for (const [key, count] of entries) {
+    const tile = document.createElement('li');
+    const label = document.createElement('span');
+    label.className = 'warehouse-tile-label';
+    label.textContent = warehouseItems[key]?.label ?? key;
+    tile.title = label.textContent;
+    const icon = warehouseIcons[key]?.[0];
+    if (icon) {
+      const image = document.createElement('img');
+      Object.assign(image, {
+        src: '/warehouse-icons/' + icon, alt: '', width: 40, height: 40,
+        loading: 'lazy', decoding: 'async'
+      });
+      tile.append(image);
+    }
+    const number = document.createElement('strong');
+    number.className = 'warehouse-tile-count';
+    number.textContent = counts.format(count);
+    tile.append(number, label);
+    grid.append(tile);
+  }
+  view.append(grid);
+  return view;
+}
+
+function estimateGrid(submission, selectedDay) {
   const list=document.createElement('dl');
   list.className='warehouse-estimates';
   duelDays.forEach(({name},day)=>{
     const label=document.createElement('dt');
     const value=document.createElement('dd');
     label.textContent=name;
-    value.textContent=counts.format(warehousePoints(submission.items,day,submission.bonuses ?? {}));
-    list.append(label,value);
+    value.textContent=counts.format(warehousePoints(submission.items,day,submission.bonuses ?? {}))+' pts';
+    const cell=document.createElement('div');
+    if (day===selectedDay) cell.className='warehouse-estimate-selected';
+    cell.append(label,value);
+    list.append(cell);
   });
   return list;
 }
@@ -76,7 +114,7 @@ function submissionHistory(memberId) {
         const note=document.createElement('p');
         note.className='muted';
         note.textContent=submission.bonuses===null ? 'Base points. Bonus settings were unavailable at this revision.' : 'Uses bonuses saved at submission.';
-        record.append(title,note,estimateGrid(submission),describe(submission));
+        record.append(title,note,estimateGrid(submission),inventoryTiles(submission));
         records.append(record);
       }
       message.textContent=history.length ? '' : 'No submissions found.';
@@ -94,59 +132,154 @@ function submissionHistory(memberId) {
 }
 
 export function mountWarehouseAdmin(main) {
-  const panel=document.createElement('section');
-  panel.id='warehouse-admin';
-  panel.className='panel duel-calc-import';
-  panel.innerHTML='<h2>Alliance warehouses</h2><p class="muted">Estimates use each member’s saved bonuses and full inventory for the selected day. Shared items may be used on different days.</p>' +
-    '<div class="duel-calc-tools"><label>Estimate day<select class="select">'+duelDays.map(({name},day)=>
-      '<option value="'+day+'">'+name+'</option>').join('')+'</select></label>'+
-    '<label>Find member<input class="input" type="search"></label><button type="button" class="btn">Reload submissions</button></div>'+
-    '<p role="status"></p><div data-team-list></div>';
-  const refresh=panel.querySelector('button');
-  const message=panel.querySelector('[role=status]');
-  const list=panel.querySelector('[data-team-list]');
-  const search=panel.querySelector('input');
-  const day=panel.querySelector('select');
-  let submissions=[];
-  function render() {
-    const filter=search.value.trim().toLowerCase();
-    const index=Number(day.value);
-    const shown=submissions.filter(entry=>entry.name.toLowerCase().includes(filter)).map(entry=>({
-      entry,points:warehousePoints(entry.items,index,entry.bonuses)
-    })).sort((a,b)=>b.points-a.points || a.entry.name.localeCompare(b.entry.name));
-    list.replaceChildren(...shown.map(({entry,points})=>{
-      const row=document.createElement('details');
-      const summary=document.createElement('summary');
-      const player=document.createElement('strong');
-      const estimate=document.createElement('span');
-      player.textContent=entry.name;
-      estimate.textContent=counts.format(points)+' pts';
-      summary.append(player,estimate);
-      row.append(summary);
-      row.ontoggle=()=>{
-        if (!row.open || row.childElementCount>1) return;
-        row.append(describe(entry),estimateGrid(entry),submissionHistory(entry.memberId));
+  const panel = document.createElement('section');
+  panel.id = 'warehouse-admin';
+  panel.className = 'panel duel-calc-import';
+  panel.innerHTML = `<h2>Alliance warehouses</h2>
+    <p class="muted">Estimates use each member’s current saved bonuses. Each day assumes the full submitted inventory, so daily totals may reuse items.</p>
+    <div class="warehouse-team-tools">
+      <label>Find member<input class="input" type="search" placeholder="Player name" data-member-search></label>
+      <label>Estimate day<select class="select" data-estimate-day>${duelDays.map(({name}, day) =>
+        '<option value="'+day+'">'+name+'</option>').join('')}</select></label>
+      <label>Sort by<select class="select" data-member-sort>
+        <option value="points">Highest points</option><option value="latest">Newest first</option><option value="name">Member name</option>
+      </select></label>
+      <button type="button" class="btn" data-team-refresh>Reload submissions</button>
+    </div>
+    <p role="status" class="warehouse-team-status"></p><div data-team-list></div>
+    <nav class="warehouse-team-pages" aria-label="Warehouse pages" hidden>
+      <button type="button" class="btn" data-page-prev>Previous</button>
+      <span data-page-summary></span>
+      <button type="button" class="btn" data-page-next>Next</button>
+    </nav>`;
+  const find = selector => panel.querySelector(selector);
+  const refresh = find('[data-team-refresh]');
+  const message = find('[role=status]');
+  const list = find('[data-team-list]');
+  const search = find('[data-member-search]');
+  const day = find('[data-estimate-day]');
+  const sort = find('[data-member-sort]');
+  const pages = find('.warehouse-team-pages');
+  const previous = find('[data-page-prev]');
+  const next = find('[data-page-next]');
+  const pageSize = 8;
+  const memberDate = new Intl.DateTimeFormat(undefined, {dateStyle:'medium', timeStyle:'short'});
+  let page = 0;
+  let submissions = [];
+  let loaded = false;
+  let expanded = null;
+
+  function memberRow(entry, points, selectedDay, index) {
+    const row = document.createElement('article');
+    row.className = 'warehouse-member';
+    row.innerHTML = `<div class="warehouse-member-summary">
+      <div><h3></h3><time></time></div>
+      <div class="warehouse-member-estimate"><strong></strong><small></small></div>
+    </div><div class="warehouse-member-actions"></div>`;
+    row.querySelector('h3').textContent = entry.name;
+    const time = row.querySelector('time');
+    time.dateTime = entry.updatedAt;
+    time.textContent = (Object.keys(entry.items).length ? 'Submitted ' : 'Cleared ') + memberDate.format(new Date(entry.updatedAt));
+    row.querySelector('.warehouse-member-estimate strong').textContent = counts.format(points)+' pts';
+    row.querySelector('.warehouse-member-estimate small').textContent = duelDays[selectedDay].name;
+    const actions = row.querySelector('.warehouse-member-actions');
+    const rowClosers = [];
+
+    for (const [key, label, renderContent] of [
+      ['points', 'Points breakdown', () => estimateGrid(entry, selectedDay)],
+      ['inventory', 'Latest warehouse', () => {
+        const view = inventoryTiles(entry);
+        view.append(submissionHistory(entry.memberId));
+        return view;
+      }]
+    ]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn';
+      button.textContent = label;
+      const content = document.createElement('div');
+      content.className = 'warehouse-member-detail';
+      content.id = 'warehouse-member-'+index+'-'+key;
+      button.setAttribute('aria-controls', content.id);
+      button.setAttribute('aria-label', label+' for '+entry.name);
+      function setOpen(open) {
+        button.setAttribute('aria-expanded', String(open));
+        content.hidden = !open;
+        if (open && !content.firstChild) content.append(renderContent());
+      }
+      setOpen(false);
+      button.onclick = () => {
+        const open = content.hidden;
+        if (open && expanded?.row !== row) {
+          for (const close of expanded?.close ?? []) close(false);
+          expanded = { row, close: rowClosers };
+        }
+        setOpen(open);
       };
-      return row;
-    }));
-    message.textContent=shown.length ? '' : submissions.length ? 'No matching members.' : 'No warehouse submissions yet.';
+      rowClosers.push(setOpen);
+      actions.append(button);
+      row.append(content);
+    }
+    return row;
   }
+
+  function render() {
+    if (!loaded) return;
+    const terms = search.value.toLocaleLowerCase().trim().split(/\s+/);
+    const selectedDay = Number(day.value);
+    const byName = (a,b) => a.entry.name.localeCompare(b.entry.name);
+    const shown = submissions
+      .filter(entry => terms.every(term => entry.name.toLocaleLowerCase().includes(term)))
+      .map(entry => ({ entry, points: warehousePoints(entry.items, selectedDay, entry.bonuses) }));
+    shown.sort((a,b) => {
+      if (sort.value === 'name') return byName(a,b);
+      if (sort.value === 'latest') return Date.parse(b.entry.updatedAt)-Date.parse(a.entry.updatedAt) || byName(a,b);
+      return b.points-a.points || byName(a,b);
+    });
+    const totalPages = Math.max(1, Math.ceil(shown.length / pageSize));
+    page = Math.min(page, totalPages-1);
+    const start = page * pageSize;
+    expanded = null;
+    list.replaceChildren(...shown.slice(start, start+pageSize).map(({entry,points},index) =>
+      memberRow(entry, points, selectedDay, index)));
+    message.textContent = shown.length ? 'Showing '+(start+1)+'–'+Math.min(start+pageSize, shown.length)+' of '+shown.length+(shown.length===1 ? ' member' : ' members')
+      : submissions.length ? 'No matching members.' : 'No warehouse submissions yet.';
+    pages.hidden = totalPages < 2;
+    previous.disabled = page === 0;
+    next.disabled = page === totalPages-1;
+    find('[data-page-summary]').textContent = 'Page '+(page+1)+' of '+totalPages;
+  }
+
   async function load() {
     if (refresh.disabled) return;
-    refresh.disabled=true;
-    message.textContent='Loading submissions…';
+    refresh.disabled = true;
+    message.textContent = 'Loading submissions…';
     try {
-      ({submissions}=await request('/api/admin/warehouse'));
+      ({submissions} = await request('/api/admin/warehouse'));
+      loaded = true;
       render();
-    } catch (error) { message.textContent=error.message; }
-    finally { refresh.disabled=false; }
+    } catch (error) { message.textContent = error.message; }
+    finally { refresh.disabled = false; }
   }
-  refresh.onclick=load;
-  search.oninput=render;
-  day.onchange=render;
+
+  refresh.onclick = load;
+  const resetPage = () => { page = 0; render(); };
+  search.oninput = day.onchange = sort.onchange = resetPage;
+  const movePage = direction => {
+    page += direction;
+    render();
+    const first = list.querySelector('h3');
+    if (first) {
+      first.tabIndex = -1;
+      first.focus({preventScroll:true});
+    }
+    panel.scrollIntoView({block:'start'});
+  };
+  previous.onclick = () => movePage(-1);
+  next.onclick = () => movePage(1);
   main.append(panel);
-  const observer=new IntersectionObserver(entries=>{
-    if (!entries.some(entry=>entry.isIntersecting)) return;
+  const observer = new IntersectionObserver(entries => {
+    if (!entries.some(entry => entry.isIntersecting)) return;
     observer.disconnect();
     void load();
   });

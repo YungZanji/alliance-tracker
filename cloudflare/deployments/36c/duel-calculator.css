@@ -142,19 +142,73 @@
 .warehouse-progress[hidden], #warehouse-admin [hidden] { display: none; }
 .duel-grouped-action .duel-level { grid-column: 1; grid-row: 2; max-width: 190px; }
 .duel-grouped-action .duel-calc-entry { grid-column: 2; grid-row: 1 / 3; }
-#warehouse-admin [data-team-list] > details { border-top: 1px solid var(--line); padding-block: 8px; }
-#warehouse-admin [data-team-list] > details > summary { min-height: 44px; align-content: center; cursor: pointer; }
-#warehouse-admin [data-team-list] > details > summary span { float: right; font-variant-numeric: tabular-nums; margin-left: 8px; }
-#warehouse-admin .duel-calc-tools label { display: grid; gap: 4px; max-width: 100%; }
-.warehouse-estimates { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px 10px; }
-.warehouse-estimates dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+#warehouse-admin { scroll-margin-top: 90px; }
+.warehouse-team-tools {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(120px, .55fr) minmax(120px, .55fr) auto;
+  align-items: end;
+  gap: 10px;
+}
+.warehouse-team-tools label { display: grid; gap: 4px; min-width: 0; }
+.warehouse-team-tools :is(input, select) { width: 100%; min-width: 0; font-size: 16px; }
+.warehouse-team-tools :is(input, select, button), .warehouse-team-pages button, .warehouse-member-actions button { min-height: 44px; }
+.warehouse-team-status { color: var(--muted); margin: 12px 0 8px; }
+.warehouse-member {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 20px;
+  padding-block: 10px;
+  border-top: 1px solid var(--line);
+}
+.warehouse-member-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 12px; }
+.warehouse-member h3 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.warehouse-member time, .warehouse-member-estimate small { color: var(--muted); font-size: .82rem; }
+.warehouse-member-estimate { text-align: end; }
+.warehouse-member-estimate strong { display: block; color: var(--blue-2); font-variant-numeric: tabular-nums; }
+.warehouse-member-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.warehouse-member-actions button { padding-inline: 10px; white-space: normal; }
+.warehouse-member-actions [aria-expanded=true] { background: var(--blue-soft); color: var(--blue-2); border-color: var(--blue); }
+.warehouse-member-detail { grid-column: 1 / -1; min-width: 0; background: var(--card-2); padding: 10px; border-radius: 10px; }
+.warehouse-member-detail summary { min-height: 44px; align-content: center; cursor: pointer; }
+.warehouse-member-detail details { margin-top: 8px; }
+.warehouse-tile-grid, .warehouse-estimates {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 137px), 1fr));
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  gap: 6px;
+}
+.warehouse-tile-grid li, .warehouse-estimates > div {
+  margin: 0;
+  min-width: 0;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+.warehouse-tile-grid li { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 2px 6px; align-items: center; }
+.warehouse-tile-grid img { grid-column: 1; width: 36px; height: 36px; object-fit: contain; border-radius: 6px; }
+.warehouse-tile-count { grid-column: 2; font-variant-numeric: tabular-nums; text-align: end; overflow-wrap: anywhere; }
+.warehouse-tile-label { grid-column: 1 / -1; font-size: .75rem; color: var(--muted); line-height: 1.25; overflow-wrap: anywhere; }
+.warehouse-estimates { grid-template-columns: repeat(3, minmax(0,1fr)); }
+.warehouse-estimates dd { margin: 3px 0 0; font-weight: 750; font-variant-numeric: tabular-nums; }
+.warehouse-estimates .warehouse-estimate-selected { border-color: var(--blue); }
+.warehouse-team-pages { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+@media (max-width: 720px) {
+  .warehouse-team-tools { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+  .warehouse-team-tools > :first-child, .warehouse-team-tools > button { grid-column: 1 / -1; }
+  .warehouse-member { grid-template-columns: minmax(0, 1fr); }
+  .warehouse-member-actions button { width: 100%; }
+  .warehouse-tile-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 105px), 1fr)); }
+  .warehouse-estimates { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
 @media (max-width: 680px) {
   .duel-grouped-action .duel-calc-entry { grid-column: 1; grid-row: 3; }
   .duel-calc .input, .duel-calc .select { font-size: 16px; }
   .duel-calc .duel-level { min-height: 44px; }
   .duel-calc-bonus-title .btn, .duel-calc-tools .btn { min-height: 44px; }
-  #warehouse-admin .duel-calc-tools label { width: 100%; }
-  #warehouse-admin .duel-calc-tools .select { width: 100%; }
 }
 @media (max-width: 420px) {
   .duel-calc-days { grid-template-columns: repeat(2, minmax(0, 1fr)); }
