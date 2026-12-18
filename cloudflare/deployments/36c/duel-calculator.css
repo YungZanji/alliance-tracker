@@ -172,7 +172,7 @@
   .warehouse-submissions [data-compare], .warehouse-submissions [data-retry] { width: 100%; min-height: 46px; margin-bottom: 10px; white-space: normal; }
 }
 
-.warehouse-guide { margin-block-end: 16px; }
+.warehouse-guide { margin-block-end: 16px; padding: 12px 16px; }
 .warehouse-guide p { margin: 8px 0 0; }
 .warehouse-guide [data-warehouse-receipt] { color: var(--muted); }
 .warehouse-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
