@@ -223,7 +223,8 @@ fs.writeFileSync(appPath, "import { mountDuelTargets, targetScoreCell } from './
   const routes = "const allowed = [";
   const duel = "if (route === 'duel') return renderDuelPage();";
   const calculatorNav = "${navButton('duel', 'Alliance Duel')}";
-  if (![routes, duel, calculatorNav].every(anchor => app.includes(anchor))) throw new Error('Duel calculator mount changed.');
+  const homeDuelCard = "${featureCard('duel', 'crossedSwords',";
+  if (![routes, duel, calculatorNav, homeDuelCard].every(anchor => app.includes(anchor))) throw new Error('Duel calculator mount changed.');
   const adminMount = "mountAdminSections(document.getElementById('main'));";
   if (!app.includes(adminMount)) throw new Error('Duel calculator admin mount changed.');
   const adminSections = path.join(out,'public/admin-sections.js');
@@ -236,7 +237,14 @@ fs.writeFileSync(appPath, "import { mountDuelTargets, targetScoreCell } from './
     "import { mountWarehouseAdmin } from './warehouse-submissions.mjs';\n" + app
     .replace(adminMount, "mountWarehouseAdmin(document.getElementById('main'));\n    " + adminMount)
     .replace(routes, routes + "'duel-calculator', ")
-    .replace(duel, "if (route === 'duel-calculator') return renderDuelCalculator(main);\n  " + duel)
+    .replace(duel, "if (route === 'duel-calculator') return renderDuelCalculator(main, state.user.publicId);\n  " + duel)
+    .replace(homeDuelCard, `<a class="card feature-card clickable calculator-home-card" href="#duel-calculator">
+          <div class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M8 6h8M8 11h1m6 0h1M8 15h1m6 0h1M8 19h1m6 0h1"/></svg></div>
+          <div class="eyebrow" style="color:var(--muted)">Duel planning</div>
+          <h2>Points Calculator</h2><p>Estimate points from your warehouse and planned actions.</p>
+          <div class="card-footer"><span class="badge badge-blue">Beta</span><span class="arrow" aria-hidden="true">→</span></div>
+        </a>
+        ` + homeDuelCard)
     .replace(calculatorNav, calculatorNav + "\n            ${navButton('duel-calculator', 'Points Calculator · Beta')}"));
   fs.writeFileSync(htmlPath, fs.readFileSync(htmlPath, 'utf8')
     .replace('</head>', '<link rel="stylesheet" href="/duel-calculator.css">\n</head>'));

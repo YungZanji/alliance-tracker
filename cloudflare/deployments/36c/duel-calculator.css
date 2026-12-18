@@ -133,6 +133,7 @@
 }
 
 .calculator-beta { font-size: .42em; vertical-align: middle; border: 1px solid var(--line); padding: .32em .6em; border-radius: .45em; color: var(--blue); }
+.calculator-home-card { color: inherit; text-decoration: none; }
 .duel-scenarios-title { margin: 28px 0 12px; }
 .warehouse-import { border-color: var(--blue); }
 .warehouse-import > summary, [data-warehouse] > summary { min-height: 44px; align-content: center; }
@@ -149,6 +150,18 @@
 .warehouse-estimates dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 @media (max-width: 680px) {
   .duel-grouped-action .duel-calc-entry { grid-column: 1; grid-row: 3; }
+  .duel-calc .input, .duel-calc .select { font-size: 16px; }
+  .duel-calc .duel-level { min-height: 44px; }
+  .duel-calc-bonus-title .btn, .duel-calc-tools .btn { min-height: 44px; }
   #warehouse-admin .duel-calc-tools label { width: 100%; }
   #warehouse-admin .duel-calc-tools .select { width: 100%; }
+}
+@media (max-width: 420px) {
+  .duel-calc-days { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .duel-calc-summary, .duel-calc-import { padding: 12px; }
+  .warehouse-scan-row { grid-template-columns: 64px minmax(0,1fr); }
+  .warehouse-scan-row > div { display: contents; }
+  .warehouse-scan-row img { grid-area: 1 / 1; }
+  .warehouse-scan-row small { grid-area: 1 / 2; align-self: center; }
+  .warehouse-scan-row > div > :not(small) { grid-column: 1 / -1; }
 }

@@ -10,12 +10,17 @@ const number = (input, integer) => {
   return Number.isFinite(value) && value >= 0 && (!integer || Number.isSafeInteger(value)) ? value : 0;
 };
 
-export function renderDuelCalculator(main) {
+export function renderDuelCalculator(main, memberId) {
   let active = 0;
   const drafts = duelDays.map(() => ({ quantities: {} }));
   let savedBonuses = {};
   let inventory = {};
-  const selectedLevels=new Map();
+  const levelPreferenceKey=memberId ? 'duel-calculator-levels:'+memberId : null;
+  let selectedLevels={};
+  if (levelPreferenceKey) {
+    try { selectedLevels=JSON.parse(localStorage.getItem(levelPreferenceKey)) ?? {}; }
+    catch { /* The level selectors still work without browser storage. */ }
+  }
   const families = [
     ['Solo Zombie Creep','Solo Zombie Creep'],
     ['Rally Zombie Boomer','Rally Zombie Boomer'],
@@ -155,7 +160,7 @@ export function renderDuelCalculator(main) {
 
   function familyMarkup(family) {
     const variants=duelDays[active].rows.filter(row=>row.label.startsWith(family+' Lv.'));
-    const row=variants.find(row=>row.id===selectedLevels.get(family)) ?? variants[0];
+    const row=variants.find(row=>row.label===selectedLevels[family]) ?? variants[0];
     const label=families.find(([prefix])=>prefix===family)[1];
     const selector='<select class="select duel-level" data-family="'+family+'" aria-label="'+label+' level">'+
       variants.map(variant=>'<option value="'+variant.id+'"'+(variant.id===row.id?' selected':'')+'>'+
@@ -186,7 +191,13 @@ export function renderDuelCalculator(main) {
   editor.addEventListener('change',({ target })=>{
     const family=target.dataset.family;
     if (!family) return;
-    selectedLevels.set(family,Number(target.value));
+    const selected=duelDays[active].rows.find(row=>row.id===Number(target.value) && row.label.startsWith(family+' Lv.'));
+    if (!selected) return;
+    selectedLevels={...selectedLevels,[family]:selected.label};
+    if (levelPreferenceKey) {
+      try { localStorage.setItem(levelPreferenceKey,JSON.stringify(selectedLevels)); }
+      catch { /* Keep the selection for the current visit. */ }
+    }
     const container=target.closest('.duel-calc-item');
     container.innerHTML=familyMarkup(family);
     container.querySelector('select').focus();
