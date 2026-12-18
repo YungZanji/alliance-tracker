@@ -154,7 +154,10 @@ export function mountWarehouseAdmin(main) {
 }
 
 export function mountWarehouseSubmissions(host, useWarehouse) {
-  host.innerHTML = '<div data-import></div><details data-warehouse class="panel duel-calc-import" open><summary>My warehouse</summary>' +
+  host.innerHTML = '<section class="panel warehouse-guide" aria-label="Warehouse workflow">' +
+    '<ol class="warehouse-steps"><li>Scan</li><li>Review</li><li>Apply</li><li>Submit</li></ol>' +
+    '<p data-warehouse-state role="status">Loading warehouse…</p><p data-warehouse-receipt hidden></p></section>' +
+    '<div data-import></div><details data-warehouse class="panel duel-calc-import" open><summary>My warehouse</summary>' +
     '<p class="muted">Review or edit your counts, then share them with your leaders.</p>' +
     '<p data-status role="status"></p><button type="button" class="btn" data-retry hidden>Retry loading warehouse</button>' +
     '<button type="button" class="btn" data-compare hidden>Compare with latest submission</button>' +
@@ -164,7 +167,8 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
     '<div class="duel-calc-tools"><button class="btn" type="button" data-reset>Clear draft</button>' +
     '<button class="btn" type="button" data-view>Reload submitted counts</button>' +
     '<button class="btn" type="button" data-clear>Clear submitted warehouse</button></div></details></form>' +
-    '<details><summary>Last submitted</summary><div data-saved></div></details></details>';
+    '<details><summary>Last submitted</summary><div data-saved></div></details></details>' +
+    '<div class="warehouse-mobile-action" hidden><button type="button" class="btn btn-primary"></button></div>';
   const find=selector=>host.querySelector(selector);
   const form=find('form');
   const status=find('[data-status]');
@@ -177,9 +181,76 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
   const inputs=new Map();
   const firstInvalid=()=>[...inputs.values()].find(input=>!input.validity.valid);
   let replacing=false;
+  let dirty=false;
+  let progress=null;
+  const mobileBar=find('.warehouse-mobile-action');
+  const mobileAction=mobileBar.querySelector('button');
+  const steps=[...find('.warehouse-steps').children];
+  function updateWorkflow() {
+    const state=find('[data-warehouse-state]');
+    const receipt=find('[data-warehouse-receipt]');
+    const saved=Object.keys(current?.items ?? {}).length;
+    receipt.hidden=!saved;
+    receipt.textContent=saved ? 'Last submitted '+stamp(current.updatedAt)+' · '+saved+' item counts' : '';
+    let step=-1;
+    let instruction='Scan screenshots or enter counts in My warehouse.';
+    let action, label;
+    if (progress?.busy) {
+      step=0;
+      instruction='Scanning screenshots on this device…';
+    } else if (progress?.canApply && !progress.applied) {
+      step=progress.review ? 1 : 2;
+      instruction=progress.selected+' confirmed'+(progress.review ? ' · '+progress.review+' to review' : '');
+      if (progress.selected) {
+        label='Apply '+progress.selected+' confirmed';
+        action=progress.apply;
+      } else if (progress.review) {
+        label='Review detected items';
+        action=progress.showReview;
+      }
+    } else if (pending) {
+      instruction='Updating your warehouse…';
+    } else if (!compare.hidden) {
+      step=3;
+      instruction='A newer submission is available. Your draft is still here.';
+      label='Compare submissions';
+      action=()=>compare.click();
+    } else if (dirty) {
+      step=3;
+      instruction=submit.disabled ? 'Enter counts to submit your warehouse.' : 'Draft ready to submit. Leaders can see it after you submit.';
+      label=replacing ? 'Replace latest submission' : 'Submit to leaders';
+      if (!submit.disabled) action=()=>{
+        warehouse.open=true;
+        warehouse.scrollIntoView({block:'start'});
+        form.requestSubmit(submit);
+      };
+    } else if (progress?.canScan && !progress.applied) {
+      step=0;
+      instruction='Screenshots ready to scan.';
+      label='Scan screenshots';
+      action=progress.scan;
+    } else if (saved) {
+      instruction='Warehouse shared with leaders.';
+    } else if (form.hidden) {
+      instruction=retry.hidden ? 'Loading warehouse…' : 'Warehouse unavailable. Try loading it again.';
+      if (!retry.hidden) {
+        label='Retry loading warehouse';
+        action=()=>retry.click();
+      }
+    }
+    if (instruction!==state.textContent) state.textContent=instruction;
+    steps.forEach((element,index)=>{
+      if (index===step) element.setAttribute('aria-current','step');
+      else element.removeAttribute('aria-current');
+    });
+    mobileBar.hidden=!action;
+    mobileAction.textContent=label ?? '';
+    mobileAction.onclick=action ?? null;
+  }
   function updateSubmit() {
     submit.textContent=replacing ? 'Replace latest submission with this draft' : 'Submit warehouse to leaders';
     submit.disabled=!!pending || (!Object.keys(readDraft()).length && !firstInvalid());
+    updateWorkflow();
   }
   let current=null;
   let memberId='';
@@ -239,6 +310,7 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
   }
   function show(submission, draft=null) {
     current=submission;
+    dirty=Boolean(draft);
     draftRevision=draft?.revision ?? submission?.revision ?? 0;
     restore(draft?.items ?? submission?.items);
     savedView.replaceChildren(submission ? describe(submission) : 'Nothing submitted yet.');
@@ -264,6 +336,7 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
         find('[data-clear]').disabled=!Object.keys(current?.items || {}).length;
       }
     })();
+    updateWorkflow();
     return pending;
   }
   function load(reloadSubmitted=false) {
@@ -303,6 +376,7 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
     if (form.hidden) await load();
     if (form.hidden) throw new Error('Could not load My warehouse. Try applying the scan again.');
     if (pending) throw new Error('Wait for the warehouse to finish saving, then apply again.');
+    dirty=true;
     const previous=readDraft();
     for (const [key,value] of Object.entries(items)) inputs.get(key).value=value;
     warehouse.open=true;
@@ -316,7 +390,7 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
     showDraft(items);
     warehouse.querySelector('summary').focus({preventScroll:true});
     warehouse.scrollIntoView({block:'start'});
-  },()=>memberId);
+  },()=>memberId,next=>{ progress=next; updateWorkflow(); });
   function save(items) {
     return run(async ()=>{
       const { submission }=await request(path,{
@@ -348,13 +422,14 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
     if (Object.keys(items).length) void save(items);
   });
   form.addEventListener('input',()=>{
+    dirty=true;
     if (!firstInvalid()) {
       storeDraft(readDraft());
       status.textContent='Draft changed. Submit to share these counts with leaders.';
     }
     showDraft();
   });
-  find('[data-reset]').onclick=()=>{ replacing=false; compare.hidden=true; restore(); storeDraft(null); draftRevision=current?.revision ?? 0; status.textContent='Draft cleared.'; };
+  find('[data-reset]').onclick=()=>{ dirty=false; if (progress) progress.applied=false; replacing=false; compare.hidden=true; restore(); storeDraft(null); draftRevision=current?.revision ?? 0; status.textContent='Draft cleared.'; };
   find('[data-view]').onclick=()=>load(true);
   find('[data-clear]').onclick=()=>{
     if (window.confirm('Clear all submitted warehouse counts?')) void save({});

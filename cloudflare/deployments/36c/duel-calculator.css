@@ -171,3 +171,26 @@
   .duel-calc summary { min-height: 44px; align-content: center; cursor: pointer; }
   .warehouse-submissions [data-compare], .warehouse-submissions [data-retry] { width: 100%; min-height: 46px; margin-bottom: 10px; white-space: normal; }
 }
+
+.warehouse-guide { margin-block-end: 16px; }
+.warehouse-guide p { margin: 8px 0 0; }
+.warehouse-guide [data-warehouse-receipt] { color: var(--muted); }
+.warehouse-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.warehouse-steps li { padding: 8px 2px; text-align: center; border-bottom: 2px solid var(--line); color: var(--muted); }
+.warehouse-steps li[aria-current] { border-color: var(--blue); color: var(--text); font-weight: 750; }
+.warehouse-mobile-action { display: none; }
+@media (max-width: 800px) {
+  .warehouse-mobile-action:not([hidden]) {
+    display: block;
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 20;
+    padding: 8px max(12px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    border-top: 1px solid var(--line);
+    background: var(--card);
+  }
+  .warehouse-mobile-action button { width: 100%; min-height: 46px; white-space: normal; }
+  .duel-calc:has(.warehouse-mobile-action:not([hidden])) { padding-bottom: calc(66px + env(safe-area-inset-bottom)); }
+  .warehouse-submissions:has(input[type=number]:focus) .warehouse-mobile-action { display: none; }
+}

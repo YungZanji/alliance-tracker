@@ -8,7 +8,7 @@ const supportedImage = file => imageTypes.has(file.type) ||
 const maxCount = 1_000_000_000;
 const usesPackSize = key => key==='fuel' || key.endsWith('-minutes');
 
-export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null) {
+export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onProgress=()=>{}) {
   host.innerHTML = '<details class="panel duel-calc-import warehouse-import" open><summary>Import warehouse screenshots</summary>' +
     '<p class="muted">Add up to 10 screenshots. Keep each item fully visible in at least one. Images stay on this device.</p>' +
     '<div class="warehouse-scan-actions"><label class="warehouse-file-picker">Screenshot files <input class="input" type="file" multiple accept="image/png,image/jpeg,image/webp"></label>' +
@@ -38,6 +38,22 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null) {
   const progress=host.querySelector('progress');
   let edits=[];
   let busy=false;
+  let applied=false;
+  function reportProgress() {
+    onProgress({
+      busy, applied, canScan:!scan.disabled, canApply:!apply.hidden && !apply.disabled,
+      selected:edits.filter(entry=>entry.selected()).length,
+      review:[...review.children].filter(row=>row.querySelector('button').getAttribute('aria-pressed')==='false').length,
+      scan:()=>scan.click(), apply:()=>apply.click(),
+      showReview:()=>{
+        const row=[...review.children].find(row=>row.querySelector('button').getAttribute('aria-pressed')==='false');
+        if (!row) return;
+        host.firstElementChild.open=true;
+        row.querySelector('button').focus({preventScroll:true});
+        row.scrollIntoView({block:'center'});
+      }
+    });
+  }
   let previewUrls=[];
   let resultsOutside=[];
   let activeScan;
@@ -74,6 +90,7 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null) {
 
   function reset() {
     edits=[];
+    applied=false;
     resultsOutside=[];
     previewUrls.forEach(url=>URL.revokeObjectURL(url));
     previewUrls=[];
@@ -159,8 +176,13 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null) {
       if (fingerprint && previousConfirmations.delete(fingerprint)) saveConfirmations();
       setConfirmed(false);
     }
-    item.onchange=() => { length.value=''; showPackSize(); clearConfirmation(); };
-    quantity.oninput=length.oninput=clearConfirmation;
+    item.onchange=() => { length.value=''; showPackSize(); editTile(); };
+    function editTile() {
+      clearConfirmation();
+      applied=false;
+      reportProgress();
+    }
+    quantity.oninput=length.oninput=editTile;
     confirm.onclick=()=>{
       if (!selected && (!item.value || !quantity.value || !quantity.checkValidity() ||
         (usesPackSize(item.value) && (!length.value || !length.checkValidity())))) {
@@ -169,6 +191,8 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null) {
       }
       if (selected) clearConfirmation();
       else setConfirmed(true);
+      applied=false;
+      reportProgress();
     };
     showPackSize();
     controls.append(source,item,countLabel,durationLabel,confirm,issue);
@@ -178,7 +202,7 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null) {
       originalCount:reading?.count, originalUnits:key==='fuel' ? fuelUnits : minutes };
   }
 
-  fileInput.onchange=reset;
+  fileInput.onchange=()=>{ reset(); reportProgress(); };
   scan.onclick=async () => {
     if (busy) return;
     reset();
@@ -236,7 +260,9 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null) {
     } finally {
       activeScan=null;
       busy=false;
-      scan.disabled=fileInput.disabled=false;
+      fileInput.disabled=false;
+      scan.disabled=!fileInput.files.length;
+      reportProgress();
     }
   };
   excluded.ontoggle=()=>{
@@ -288,8 +314,10 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null) {
       return;
     }
     apply.disabled=true;
+    reportProgress();
     try {
       await applyDraft(totals);
+      applied=true;
       for (const fingerprint of confirmedFingerprints) {
         previousConfirmations.delete(fingerprint);
         previousConfirmations.add(fingerprint);
@@ -297,7 +325,7 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null) {
       if (confirmedFingerprints.length) saveConfirmations();
       applyStatus.textContent='Applied '+Object.keys(totals).length+' counts to My warehouse.';
     } catch (error) { applyStatus.textContent=error.message; }
-    finally { apply.disabled=false; }
+    finally { apply.disabled=false; reportProgress(); }
   };
   return () => {
     host.firstElementChild.open=true;
