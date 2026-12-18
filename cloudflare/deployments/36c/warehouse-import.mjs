@@ -2,7 +2,9 @@ import { warehouseItems } from './warehouse-catalog.mjs';
 import { scanWarehouse } from './warehouse-grid.mjs';
 import { warehouseIcons } from './warehouse-icons.mjs';
 
-const imageTypes = new Set(['image/png','image/jpeg','image/webp']);
+const imageTypes = new Set(['image/png','image/jpeg','image/jpg','image/webp']);
+const supportedImage = file => imageTypes.has(file.type) ||
+  ((!file.type || file.type==='application/octet-stream') && /\.(png|jpe?g|webp)$/i.test(file.name));
 const maxCount = 1_000_000_000;
 const usesPackSize = key => key==='fuel' || key.endsWith('-minutes');
 
@@ -93,6 +95,13 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null) {
     progress.removeAttribute('value');
   }
 
+  function showIssue(row,message) {
+    row.closest('details').open=true;
+    const issue=row.querySelector('[data-issue]');
+    issue.textContent=message;
+    issue.scrollIntoView({block:'center'});
+  }
+
   function previewRow(result, fingerprint=null) {
     const { key,reading,minutes,fuelUnits,location,uncertain,review:reviewReasons }=result;
     const row=document.createElement('div');
@@ -102,12 +111,17 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null) {
     if (url) previewUrls.push(url);
     Object.assign(preview,{ src:url,alt:'Warehouse tile',width:96,height:96,loading:'lazy',decoding:'async' });
     const controls=document.createElement('div');
+    const issue=document.createElement('div');
+    issue.dataset.issue='';
+    issue.setAttribute('role','alert');
     const recognized=Boolean(fingerprint && previousConfirmations.has(fingerprint));
     let selected=Boolean(key && reading && minutes && (key!=='fuel' || fuelUnits) && (!uncertain || recognized));
     const confirm=document.createElement('button');
     confirm.type='button';
     confirm.className='btn warehouse-confirm';
     function setConfirmed(value) {
+      issue.textContent='';
+      applyStatus.textContent='';
       selected=value;
       confirm.setAttribute('aria-pressed',String(value));
       confirm.textContent=value ? '✓ Confirmed' : 'Confirm tile';
@@ -150,15 +164,14 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null) {
     confirm.onclick=()=>{
       if (!selected && (!item.value || !quantity.value || !quantity.checkValidity() ||
         (usesPackSize(item.value) && (!length.value || !length.checkValidity())))) {
-        status.textContent='Choose an item and enter its count and any pack size first.';
+        showIssue(row,'Choose an item and enter a valid count and any pack size first.');
         return;
       }
       if (selected) clearConfirmation();
       else setConfirmed(true);
-      status.textContent='';
     };
     showPackSize();
-    controls.append(source,item,countLabel,durationLabel,confirm);
+    controls.append(source,item,countLabel,durationLabel,confirm,issue);
     row.append(preview,controls);
     (result.excluded ? excludedTiles : !key ? manual : selected ? ready : review).append(row);
     return { selected:()=>selected,row,item,quantity,length,file:result.file,matchedKey:key, fingerprint,
@@ -170,7 +183,7 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null) {
     if (busy) return;
     reset();
     const files=[...fileInput.files];
-    if (files.length>10 || files.some(file => !imageTypes.has(file.type) || file.size>16*1024*1024)) {
+    if (files.length>10 || files.some(file => !supportedImage(file) || file.size>16*1024*1024)) {
       status.textContent='Choose up to ten PNG, JPEG, or WebP screenshots, up to 16 MB each.';
       return;
     }
@@ -231,6 +244,7 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null) {
   };
   apply.onclick=async () => {
     applyStatus.textContent='';
+    for (const {row} of edits) row.querySelector('[data-issue]').textContent='';
     const totals={};
     const seen=new Map();
     const confirmedFingerprints=[];
@@ -242,6 +256,7 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null) {
       if (!key || !Number.isSafeInteger(count) || !quantity.checkValidity() ||
           !Number.isSafeInteger(units) || units<1 || units>7200 || count*units>maxCount) {
         applyStatus.textContent='Complete each selected tile with a valid item, count, and any required duration or fuel amount.';
+        showIssue(row,applyStatus.textContent);
         return;
       }
       const icons=warehouseIcons[key];
@@ -251,9 +266,8 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null) {
         variant ? JSON.stringify([key,variant,units]) : row;
       if (seen.has(identity)) {
         if (seen.get(identity)!==count) {
-          applyStatus.textContent='Two confirmed tiles for '+warehouseItems[key].label+' show different counts. Keep the most recent reading confirmed.';
-          row.closest('details').open=true;
-          row.scrollIntoView({block:'center'});
+          applyStatus.textContent='Two confirmed tiles for '+warehouseItems[key].label+' show different counts ('+seen.get(identity)+' and '+count+'). Keep only the latest one confirmed.';
+          showIssue(row,applyStatus.textContent);
           return;
         }
         continue;
@@ -265,6 +279,7 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null) {
       }
       if (totals[key]>maxCount) {
         applyStatus.textContent='The total for '+warehouseItems[key].label+' is too large.';
+        showIssue(row,applyStatus.textContent);
         return;
       }
     }

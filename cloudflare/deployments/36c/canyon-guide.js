@@ -29,6 +29,11 @@ const template = `<style>
 .canyon-guide .zone-d {--accent:var(--cc-d);--map-accent:#ffcd77}
 .canyon-guide .map-corner {position:absolute;padding:.25em .55em;background:#211a14;color:#fff2da;border-radius:.35em;font-size:clamp(8px,2.5cqw,15px);font-weight:850;pointer-events:none}
 .canyon-guide .north-west {top:1%;left:1%}.canyon-guide .south-east {bottom:1%;right:1%}
+.canyon-guide .cc-picker {display:none}
+@media(max-width:800px),(pointer:coarse) {
+ .canyon-guide .cc-picker {display:grid;gap:4px;margin-top:12px}
+ .canyon-guide .cc-picker select {width:100%;min-width:0;min-height:46px;font-size:16px}
+}
 .canyon-guide .readout {display:grid;padding:10px;margin:8px 0;border-radius:10px;background:var(--card-2)}
 .canyon-guide .readout br {display:none}
 .canyon-guide .legend {display:flex;flex-wrap:wrap;gap:5px 12px;margin:0;padding:0;list-style:none;color:var(--muted);font-size:.85rem}
@@ -75,7 +80,7 @@ const template = `<style>
 <path d="M50 4v92M4 49h92" fill="none" stroke="#ffd8aa" stroke-opacity=".24" stroke-width=".32"/>
 </svg>
 </div>
-<figcaption><div class="readout" role="status"><strong id="map-title">Energy Core</strong><span id="map-copy">The central objective. Team A takes the lead when it opens, with Team B reinforcing.</span><br id="captain-break" hidden><a id="captain-link" href="#captain-guide" hidden>View the Canyon Captain checklist ↓</a></div><ul id="legend" class="legend" aria-label="Map legend"></ul></figcaption>
+<figcaption><label class="cc-picker">Map location or team<select class="select" id="cc-location"></select></label><div class="readout" role="status"><strong id="map-title">Energy Core</strong><span id="map-copy">The central objective. Team A takes the lead when it opens, with Team B reinforcing.</span><br id="captain-break" hidden><a id="captain-link" href="#captain-guide" hidden>View the Canyon Captain checklist ↓</a></div><ul id="legend" class="legend" aria-label="Map legend"></ul></figcaption>
 </figure>
 <div class="cc-side">
 <aside class="card flat cc-summary" aria-labelledby="phase-title"><p class="eyebrow">36C</p><h2 id="phase-title">Pre-Core</h2><p id="phase-note"></p><div id="orders"></div></aside>
@@ -140,9 +145,12 @@ export function renderCanyonGuide(main) {
   for(const [type,label] of [['refinery','Refineries'],['hospital','Hospitals'],['base','Military bases'],['captain','Canyon Captain'],['core','Energy Core']]){
    const li=document.createElement('li');li.innerHTML=icon(type);li.append(label);legend.append(li);
   }
+  const picker=root.querySelector('#cc-location');
+  picker.onchange=()=>select(picker.value);
   function select(id){
    const item=items.find(x=>x.id===id&&!x.pin.hidden)||core;
    selected=item.id;
+   picker.value=selected;
    for(const entry of items)entry.pin.setAttribute('aria-pressed',String(entry===item));
    root.querySelectorAll('.order').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.team===selected)));
    title.textContent=item.label;copy.textContent=item.detail;
@@ -242,6 +250,7 @@ export function renderCanyonGuide(main) {
    items.forEach(({pin,x,y,label})=>{
     pin.style.setProperty('--x',x+'%');pin.style.setProperty('--y',y+'%');pin.setAttribute('aria-label',label);pin.title=label;
    });
+   picker.replaceChildren(...items.filter(item=>!item.pin.hidden).map(item=>new Option(item.label,item.id)));
    select(selected);
   }
   phases.forEach(el=>el.addEventListener('click',()=>{phase=el.dataset.phase;render();}));

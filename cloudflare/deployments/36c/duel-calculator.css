@@ -128,7 +128,7 @@
 .warehouse-submissions [data-draft-list] ul { columns: 2 180px; padding-inline-start: 1.2rem; }
 @media (max-width: 680px) {
   .warehouse-scan-row { grid-template-columns: 72px minmax(0,1fr); gap: 8px; }
-  .warehouse-scan-actions > button, .warehouse-apply, .warehouse-submissions form button[type=submit] { width: 100%; min-height: 46px; }
+  .warehouse-scan-actions > button, .warehouse-apply, .warehouse-submissions form button[type=submit] { white-space: normal; width: 100%; min-height: 46px; }
   .warehouse-import input, .warehouse-import select, .warehouse-items input { font-size: 16px; }
 }
 
@@ -164,4 +164,10 @@
   .warehouse-scan-row img { grid-area: 1 / 1; }
   .warehouse-scan-row small { grid-area: 1 / 2; align-self: center; }
   .warehouse-scan-row > div > :not(small) { grid-column: 1 / -1; }
+}
+.warehouse-scan-row [data-issue]:empty { display: none; }
+.warehouse-scan-row [data-issue]:not(:empty) { flex-basis: 100%; color: var(--gold-text, #e6c98e); overflow-wrap: anywhere; }
+@media (max-width: 800px) {
+  .duel-calc summary { min-height: 44px; align-content: center; cursor: pointer; }
+  .warehouse-submissions [data-compare], .warehouse-submissions [data-retry] { width: 100%; min-height: 46px; margin-bottom: 10px; white-space: normal; }
 }
