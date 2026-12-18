@@ -244,3 +244,40 @@ html[data-theme="dark"] .power-tier.intermediate{--tier:#9aceff}
 }
 .duel-settings-group legend { padding: 0 6px; font-weight: 700; }
 .duel-settings-group [role="status"]:empty { display: none; }
+
+.mobile-quick-nav { display: none; }
+.duel-latest-day { margin-bottom: 12px; min-height: 44px; }
+@media (max-width: 760px) {
+  .mobile-quick-nav {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 16;
+    gap: 4px;
+    padding: 6px max(8px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    background: var(--navy);
+    border-top: 1px solid var(--line);
+  }
+  .mobile-quick-nav button {
+    min-height: 44px;
+    padding: 4px 2px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    color: var(--muted);
+    background: transparent;
+    font: inherit;
+    font-size: .8rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .mobile-quick-nav [aria-current=page], .mobile-quick-nav [aria-expanded=true] {
+    background: var(--blue-soft);
+    border-color: var(--line);
+    color: var(--blue-2);
+  }
+  .shell:has(.mobile-quick-nav) > .footer { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
+  .shell:has(.warehouse-mobile-action:not([hidden])) .mobile-quick-nav { display: none; }
+  .lifetime-leaderboard .panel-head .my-rank-button { min-height: 44px; }
+}

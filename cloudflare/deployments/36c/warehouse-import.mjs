@@ -1,5 +1,4 @@
 import { warehouseItems } from './warehouse-catalog.mjs';
-import { scanWarehouse } from './warehouse-grid.mjs';
 import { warehouseIcons } from './warehouse-icons.mjs';
 
 const imageTypes = new Set(['image/png','image/jpeg','image/jpg','image/webp']);
@@ -217,6 +216,8 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
     progress.hidden=false;
     status.textContent='Starting the on-device reader…';
     try {
+      const { scanWarehouse }=await import('./warehouse-grid.mjs');
+      if (activeScan.signal.aborted) return;
       const { results,ignoredGear,duplicates }=await scanWarehouse(files,(index,total,name,tile,tileTotal) => {
         progress.value=Math.min(99,Math.floor(100*(index-1+(tile ? (tile-1)/tileTotal : 0))/total));
         status.textContent='Screenshot '+index+' of '+total+' · '+progress.value+'%';

@@ -170,7 +170,7 @@ let html = fs.readFileSync(htmlPath, 'utf8')
     '<link rel="icon" href="/brand/alliance-36c-favicon.svg" type="image/svg+xml" sizes="any">',
     '<link rel="apple-touch-icon" href="/brand/alliance-36c-favicon-180.png" sizes="180x180">'
   ].join('\n  '))
-  .replace('</head>', '<link rel="stylesheet" href="/brand/theme.css?v=11">\n</head>');
+  .replace('</head>', '<link rel="stylesheet" href="/brand/theme.css?v=12">\n</head>');
 fs.writeFileSync(htmlPath, html);
 
 fs.cpSync(path.join(root, 'deployments/36c/migrations'), path.join(out, 'migrations'), { recursive: true });
@@ -248,6 +248,139 @@ fs.writeFileSync(appPath, "import { mountDuelTargets, targetScoreCell } from './
     .replace(calculatorNav, calculatorNav + "\n            ${navButton('duel-calculator', 'Points Calculator · Beta')}"));
   fs.writeFileSync(htmlPath, fs.readFileSync(htmlPath, 'utf8')
     .replace('</head>', '<link rel="stylesheet" href="/duel-calculator.css">\n</head>'));
+}
+
+// Load independent feature code when a signed-in route needs it.
+{
+  let app = fs.readFileSync(appPath, 'utf8');
+  function replace(before, after) {
+    if (!app.includes(before)) throw new Error('36C route integration changed: ' + before);
+    app = app.replace(before, after);
+  }
+
+  for (const [symbol, file] of [
+    ['renderDuelCalculator', 'duel-calculator.mjs'],
+    ['mountWarehouseAdmin', 'warehouse-submissions.mjs'],
+    ['renderDuelLeague', 'duel-league.js'],
+    ['renderPower', 'power-page.js?v=7'],
+    ['mountPowerAdmin', 'power-admin.js'],
+    ['renderCanyonGuide', 'canyon-guide.js']
+  ]) replace("import { " + symbol + " } from './" + file + "';\n", '');
+
+  replace("return renderDuelCalculator(main, state.user.publicId);",
+    "return openFeature(async () => { const [feature] = await Promise.all([import('./duel-calculator.mjs'), loadCalculatorStyles()]); return () => feature.renderDuelCalculator(main, state.user.publicId); });");
+  replace("return renderPower(document.getElementById('main'));",
+    "return openFeature(async () => { const feature = await import('./power-page.js?v=7'); return () => feature.renderPower(main); });");
+  replace("return renderDuelLeague(document.getElementById('main'));",
+    "return openFeature(async () => { const feature = await import('./duel-league.js'); return () => feature.renderDuelLeague(main); });");
+  replace("return renderCanyon();",
+    "return openFeature(async () => { const feature = await import('./canyon-guide.js'); return () => feature.renderCanyonGuide(main); });");
+  replace("function renderCanyon() { renderCanyonGuide(document.getElementById('main')); }", "");
+  replace("    void mountPowerAdmin(document.getElementById('main'));", "");
+  replace("    mountWarehouseAdmin(document.getElementById('main'));",
+    `    const [warehouse, power] = await Promise.allSettled([
+      Promise.all([import('./warehouse-submissions.mjs'), loadCalculatorStyles()]),
+      import('./power-admin.js')
+    ]);
+    if (state.navigation !== navigation) return;
+    const main = document.getElementById('main');
+    if (warehouse.status === 'fulfilled') warehouse.value[0].mountWarehouseAdmin(main);
+    if (power.status === 'fulfilled') void power.value.mountPowerAdmin(main);
+    for (const [name, result] of [['Warehouses', warehouse], ['Power tools', power]]) {
+      if (result.status !== 'rejected') continue;
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn';
+      retry.textContent = name + ' unavailable. Retry';
+      retry.onclick = renderAdmin;
+      main.append(retry);
+    }`);
+  replace("  if (!state.user?.isAdmin) return navigate('home');\n  try {",
+    "  if (!state.user?.isAdmin) return navigate('home');\n  const navigation = state.navigation;\n  try {");
+  replace("    state.admin = summary;", "    if (state.navigation !== navigation) return;\n    state.admin = summary;");
+
+  replace('      <footer class="main footer">', `      <nav class="mobile-quick-nav" aria-label="Quick navigation">
+        <button type="button" data-quick-route="home">Home</button>
+        <button type="button" data-quick-route="duel">Duel</button>
+        <button type="button" data-quick-route="duel-calculator">Calculator</button>
+        <button type="button" data-quick-more aria-controls="primary-nav" aria-expanded="false">More</button>
+      </nav>
+      <footer class="main footer">`);
+  replace("  const closeMobileNav = () => {", `  const more = document.querySelector('[data-quick-more]');
+  more.addEventListener('click', () => mobileNavButton.click());
+  document.querySelectorAll('[data-quick-route]').forEach(button => button.addEventListener('click', () => {
+    closeMobileNav();
+    navigate(button.dataset.quickRoute);
+    window.scrollTo(0, 0);
+  }));
+  const closeMobileNav = () => {
+    more.setAttribute('aria-expanded', 'false');`);
+  replace("    mobileNavButton.setAttribute('aria-expanded', String(open));",
+    "    mobileNavButton.setAttribute('aria-expanded', String(open));\n    more.setAttribute('aria-expanded', String(open));");
+  replace("  state.route = route;", `  state.route = route;
+  document.querySelectorAll('[data-quick-route]').forEach(button => {
+    if (button.dataset.quickRoute === route) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  });`);
+  replace("  const data = state.duel;\n  const metricOptions",
+    `  const data = state.duel;
+  const latestDay = (data.days || []).filter(day =>
+    day.officialAllianceScore != null || (day.captured && day.playerScoresAvailable !== false && day.calculatedTotal != null)
+  ).sort((a, b) => b.dayIndex - a.dayIndex)[0];
+  const metricOptions`);
+  replace('    <section class="day-grid">', `    \${latestDay ? '<button type="button" class="btn duel-latest-day">Jump to latest scored day</button>' : ''}
+    <section class="day-grid">`);
+  replace("  renderDuelTable();\n}\n\nfunction dayCard", `  document.querySelector('.duel-latest-day')?.addEventListener('click', () => {
+    const metric = document.getElementById('duel-metric');
+    metric.value = 'day' + latestDay.dayIndex;
+    metric.dispatchEvent(new Event('change'));
+    metric.focus({preventScroll:true});
+    metric.scrollIntoView({block:'center'});
+  });
+  renderDuelTable();
+}
+
+function dayCard`);
+
+  fs.writeFileSync(appPath, app + `
+let calculatorStyles;
+function loadCalculatorStyles() {
+  calculatorStyles ??= new Promise((resolve,reject) => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = '/duel-calculator.css';
+    link.onload = resolve;
+    link.onerror = () => {
+      link.remove();
+      calculatorStyles = undefined;
+      reject(new Error('Calculator styles could not load.'));
+    };
+    document.head.append(link);
+  });
+  return calculatorStyles;
+}
+
+async function openFeature(load) {
+  const navigation = state.navigation;
+  try {
+    const render = await load();
+    if (state.navigation === navigation) await render();
+  } catch {
+    if (state.navigation !== navigation) return;
+    const message = document.createElement('p');
+    message.setAttribute('role', 'alert');
+    message.textContent = 'This page could not load.';
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'btn';
+    retry.textContent = 'Retry';
+    retry.onclick = () => navigate(state.route, false);
+    document.getElementById('main').replaceChildren(message, retry);
+  }
+}
+`);
+  fs.writeFileSync(htmlPath, fs.readFileSync(htmlPath, 'utf8')
+    .replace('<link rel="stylesheet" href="/duel-calculator.css">\n', ''));
 }
 
 fs.copyFileSync(path.join(root, 'deployments/36c/catalog-power.js'), path.join(out, 'catalog-power.js'));

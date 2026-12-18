@@ -56,7 +56,7 @@ export async function renderPower(main){
  const data=await api('/api/power');
  if(!panel.isConnected)return;
  panel.classList.add('power-panel');
- panel.innerHTML='<div class="panel-head power-tabs" role="group" aria-label="Power view"><button class="btn btn-secondary" type="button" data-view="rank"><span aria-hidden="true">≡</span> Rankings</button><button class="btn btn-secondary" type="button" data-view="growth"><span aria-hidden="true">↗</span> Growth</button><button class="btn btn-secondary power-jump" type="button" data-jump hidden>Jump to My Rank</button></div><p class="muted power-range" data-dates></p><div class="table-wrap" data-table></div>';
+ panel.innerHTML='<div class="panel-head power-tabs" role="group" aria-label="Power view"><button class="btn btn-secondary" type="button" data-view="rank"><span aria-hidden="true">≡</span> Rankings</button><button class="btn btn-secondary" type="button" data-view="growth"><span aria-hidden="true">↗</span> My Growth History</button><button class="btn btn-secondary power-jump" type="button" data-jump hidden>Jump to My Rank</button></div><p class="muted power-range" data-dates></p><div class="table-wrap" data-table></div>';
  const table=panel.querySelector('[data-table]');
  const jump=panel.querySelector('[data-jump]');
  const hasRank=data.rows.some(r=>r.isMine&&r.rank!=null);

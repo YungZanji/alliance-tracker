@@ -40,6 +40,6 @@ export function warehouseIconStrip(keys) {
     Object.hasOwn(warehouseIcons,key) ? warehouseIcons[key] : []);
   if (!images.length) return '';
   return '<span class="warehouse-icon-strip" aria-hidden="true">' + images.map(filename =>
-    '<img src="/warehouse-icons/' + filename + '" alt="" width="48" height="48" decoding="async">'
+    '<img src="/warehouse-icons/' + filename + '" alt="" width="48" height="48" loading="lazy" decoding="async">'
   ).join('') + '</span>';
 }
