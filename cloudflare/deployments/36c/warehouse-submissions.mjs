@@ -26,6 +26,13 @@ export function compactWarehouseCount(count) {
   return Math.floor(count * precision / scale) / precision + suffix;
 }
 
+// Keep minutes for scoring and editing. Truncate partial tenths like other stock.
+export function compactSpeedup(minutes) {
+  if (minutes < 60) return minutes+'m';
+  if (minutes < 60000) return Math.floor(minutes/6)/10+'H';
+  return Math.floor(minutes/144)/10+'D';
+}
+
 function category(key) {
   if (key.endsWith('-minutes')) return 'Speedups';
   if (/plugin|vehicle|blueprints|wrenches/.test(key)) return 'Vehicle';
@@ -64,13 +71,18 @@ function inventoryTiles({items}, edit) {
       button.append(img);
     }
     const number=document.createElement('strong');
-    number.textContent=compactWarehouseCount(count);
+    const speedup=key.endsWith('-minutes');
+    const compact=speedup ? compactSpeedup(count) : compactWarehouseCount(count);
+    number.textContent=compact;
     const caption=document.createElement('span');
-    caption.textContent=label;
+    const shortLabel=speedup ? label.replace(' (minutes)','') : label;
+    caption.textContent=shortLabel;
     button.append(number,caption);
     button.onclick=()=>{
       if (edit) return edit(key);
-      number.textContent=button.classList.toggle('expanded') ? counts.format(count) : compactWarehouseCount(count);
+      const expanded=button.classList.toggle('expanded');
+      number.textContent=expanded ? counts.format(count) : compact;
+      caption.textContent=expanded ? label : shortLabel;
     };
     li.append(button);
     grid.append(li);
