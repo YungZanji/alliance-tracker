@@ -327,7 +327,11 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
       }
       const icons=warehouseIcons[key];
       const variant=matchedKey===key && file ? file : icons?.length===1 ? icons[0] : null;
-      const identity=/^(?:orange|purple|blue)-fragments$/.test(key) ? row :
+      // Distinct portraits can share a template and count. The scanner
+      // already checks screenshot overlap before these rows reach Apply.
+      const portrait=/^(?:orange|purple|blue)-fragments$/.test(key) ||
+        (key==='exclusive-fragments' && variant!=='UIarms_fragment_universal_1.png');
+      const identity=portrait ? row :
         usesPackSize(key) ? JSON.stringify([key,units]) :
         variant ? JSON.stringify([key,variant,units]) : row;
       if (seen.has(identity)) {

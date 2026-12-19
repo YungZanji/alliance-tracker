@@ -4,7 +4,9 @@ const gridColor = [194,185,176];
 const matchSize = 40;
 const speedup = key => key.endsWith('-minutes');
 const heroFragment = key => /^(?:orange|purple|blue)-fragments$/.test(key);
-const heroPortrait = file => /^hero_fragment_\d+\.png$/.test(file);
+const portraitFamily = (key,file) => heroFragment(key) ||
+  (key==='exclusive-fragments' && /^UIarms_fragment_\d+\.png$/.test(file));
+const heroPortrait = file => /^(?:hero_fragment_|UIarms_fragment_)\d+\.png$/.test(file);
 const equipmentMaterials = new Set(['power-cores','forging-stones','enhancement-alloys','pulse-modules']);
 const speedupTemplate = icon => icon.keys.some(speedup) || /speedup/i.test(icon.label);
 const median = values => values.sort((a,b) => a-b)[Math.floor(values.length/2)];
@@ -124,7 +126,7 @@ function fullWidthPanel(bitmap) {
   return hits>=5;
 }
 
-function selectedWarehouseTab(image,firstTile,fullWidth) {
+export function selectedWarehouseTab(image,firstTile,fullWidth) {
   // Anchor the tab strip to the measured four-column grid, ignoring desktop margins.
   const firstTileY=firstTile.y;
   const panelWidth=firstTile.size*4.96;
@@ -135,11 +137,22 @@ function selectedWarehouseTab(image,firstTile,fullWidth) {
   const tabNames=['items','hero','equipment','resources','speedup'];
   let previous=-1;
   let streak=0;
-  for (let y=fullWidth ? Math.round(width*.055) : 0;y<firstTileY;y++) {
+  // Look upwards from the inventory. The raised edge spans almost a
+  // whole tab, with a dark strip over its four neighbours. Titles,
+  // translated labels and notifications are irrelevant to that geometry.
+  for (let y=firstTileY-1;y>=0;y--) {
     const shades=tabNames.map((_,i)=> {
-      const at=(y*width+Math.round(fullWidth ? width*(.035+.198*i) : origin+panelWidth*(.05+.196*i)))*4;
-      return { light:data[at]>192 && data[at+1]>185 && data[at+2]>176,
-        dark:data[at]<85 && data[at+1]<75 && data[at+2]<65 };
+      // A bright letter in the warehouse title can mimic a selected tab.
+      // Require a broad strip of light background across the raised tab.
+      const left=fullWidth ? width*(.035+.198*i) : origin+panelWidth*(.05+.196*i);
+      let light=0,dark=0;
+      for (let sample=0;sample<9;sample++) {
+        const offset=.015*sample;
+        const at=(y*width+Math.round(left+offset*panelWidth))*4;
+        if (data[at]>192 && data[at+1]>185 && data[at+2]>176) light++;
+        if (data[at]<85 && data[at+1]<75 && data[at+2]<65) dark++;
+      }
+      return {light:light>=7,dark:dark>=7};
     });
     const selected=shades.findIndex(shade=>shade.light);
     const unique=selected>=0 && shades.filter(shade=>shade.dark).length===4 ? selected : -1;
@@ -261,6 +274,18 @@ function tileFrame(image,tile) {
     if (color && (votes[color]=(votes[color] ?? 0)+1)===2) return color;
   }
   return '';
+}
+
+// The solid gold lower rim is shared by universal and hero-specific weapons.
+// Puzzle pieces have gaps along this path, even with the same portrait.
+function weaponRim(image,{x,y,size}) {
+  const ctx=image.getContext('2d');
+  let hits=0;
+  for (const [u,v] of [[.17,.65],[.25,.72],[.34,.79],[.42,.84],[.51,.80],[.60,.76]]) {
+    const [r,g,b]=ctx.getImageData(Math.round(x+u*size),Math.round(y+v*size),1,1).data;
+    if (r>223 && g>155 && r>b+50) hits++;
+  }
+  return hits>=5;
 }
 
 function ticketPrint(image,tile,tilt) {
@@ -420,7 +445,21 @@ async function readLabel(worker,image,tile,topLabel,parse) {
     }
   }
   const candidates=[...readings.values()].sort((a,b)=>b.votes-a.votes);
-  if (topLabel && small) {
+  // Narrow crops can lose the leading digit of an abbreviated count.
+  // Only accept a repeated wide reading already seen by the first pass.
+  if (small && !topLabel && candidates.filter(c=>c.value.approximate).length>1) {
+    const votes=new Map();
+    for (const [left,threshold] of [[.45,225],[.48,170],[.49,190],[.50,210]]) {
+      const {data}=await worker.read(textCrop(image,tile,false,threshold,false,[left,.72,.98-left,.23]),'7',whitelist);
+      const value=parse(data.text.trim());
+      if (!value?.approximate || data.confidence<70) continue;
+      const id=JSON.stringify(value);
+      votes.set(id,(votes.get(id) ?? 0)+1);
+      if (votes.get(id)>=3 && readings.has(id)) return {value,agreed:true};
+    }
+    return {value:candidates[0].value,agreed:false};
+  }
+  if (topLabel) {
     const recovered=new Map();
     for (const region of [[.33,.068,.34,.18],[.36,.066,.30,.19]]) {
       const {data}=await worker.read(textCrop(image,tile,true,185,false,region),'7',whitelist);
@@ -429,6 +468,20 @@ async function readLabel(worker,image,tile,topLabel,parse) {
       const id=JSON.stringify(value);
       if (recovered.has(id) || (readings.size===1 && readings.has(id))) return {value,agreed:true};
       recovered.set(id,value);
+    }
+  }
+  if (topLabel && !small) {
+    const votes=new Map();
+    for (const [threshold,region] of [[170,[.35,.07,.31,.16]],[190,[.35,.07,.31,.16]],
+        [170,[.28,.06,.44,.18]],[190,[.28,.06,.44,.18]],[210,[.28,.06,.44,.18]]]) {
+      const {data}=await worker.read(textCrop(image,tile,true,threshold,false,region),'7',whitelist);
+      const value=parse(data.text.replace(/\s/g,''));
+      if (value==null) continue;
+      votes.set(value,(votes.get(value) ?? 0)+1);
+    }
+    for (const [value,n] of votes) {
+      if (n>=3 && votes.size===1 && readings.size<=1 && (!readings.size || readings.has(JSON.stringify(value))))
+        return {value,agreed:true};
     }
   }
   if (!topLabel) {
@@ -481,9 +534,45 @@ async function readLabel(worker,image,tile,topLabel,parse) {
         return {value:reading.value,agreed:true};
       }
     }
+    if (!small && !supported) {
+      // Retry the full number at different contrasts before trusting a
+      // clipped suffix. Require three consistent, confident observations.
+      for (const [threshold,region] of [[165,[.35,.72,.63,.23]],[205,[.38,.73,.60,.22]],[220,[.36,.72,.62,.23]]]) {
+        const {data}=await worker.read(textCrop(image,tile,false,threshold,false,region),'7',whitelist);
+        recordCount(data.text.replace(/\s/g,''),data.confidence);
+      }
+      const [first,next]=rankedCounts();
+      if (first?.votes>=3 && first.exact>=2 && first.votes>=(next?.votes ?? 0)+2 &&
+          !candidates.some(c=>c.value.approximate)) return {value:first.value,agreed:true};
+    }
+    // A tight crop can rescue short numbers beside a portrait. Only try
+    // this when no longer read or leading white digit would be cropped.
+    if (!small && [...exactCounts.keys()].every(n=>n<100) &&
+        candidates.every(c=>!c.value.approximate && c.value.count<100)) {
+      const {x,y,size}=tile;
+      const band=image.getContext('2d').getImageData(x+.09*size,y+.78*size,.60*size,.12*size).data;
+      let ink=0;
+      for (let i=0;i<band.length;i+=4) if (Math.min(band[i],band[i+1],band[i+2])>210) ink++;
+      if (ink<size*size*.001) {
+        const votes=[];
+        for (const [threshold,left] of [[170,.62],[190,.68],[210,.65]]) {
+          const {data}=await worker.read(textCrop(image,tile,false,threshold,false,[left,.72,.98-left,.23]),'7',whitelist);
+          const value=parse(data.text.trim());
+          if (data.confidence>=70 && value && exactCounts.has(value.count)) votes.push(value.count);
+        }
+        if (votes.length===3 && new Set(votes).size===1)
+          return {value:exactCounts.get(votes[0]).value,agreed:true};
+      }
+    }
     if (supported) return {value:consensus.value,agreed:false};
   }
   return { value:candidates[0]?.value ?? null,agreed:false };
+}
+
+// A compact count may use a decimal comma. Keep unscaled counts
+// and ambiguous three-digit groups under the existing OCR voting rules.
+export function parseTileCount(text) {
+  return parseWarehouseCount(text.replace(/^(\d+),(\d{1,2}[kmb])$/i,'$1.$2'));
 }
 
 function duration(text) {
@@ -564,7 +653,7 @@ async function scan(files,onProgress,signal) {
       const tiles=warehouseTiles(image);
       tileCount+=tiles.length;
       if (!tiles.length) continue;
-      const tab=selectedWarehouseTab(image,tiles[0],fullWidth);
+      let tab=selectedWarehouseTab(image,tiles[0],fullWidth);
       if (tab==='resources') continue;
       let matches=[];
       for (const [position,tile] of tiles.entries()) {
@@ -572,6 +661,10 @@ async function scan(files,onProgress,signal) {
         if (position%4===0 && typeof document!=='undefined') await new Promise(resolve=>setTimeout(resolve,0));
         matches.push(match(image,tile,icons,patch));
       }
+      // An obscured or cropped header can still be identified by a run of
+      // strongly matched character fragments, independent of tab order.
+      if (matches.filter(hit=>!hit.excluded && hit.error<=42 && hit.scoringMargin>=5 &&
+          portraitFamily(hit.keys[0],hit.file)).length>=3) tab='hero';
       const equipmentPage=matches.filter(hit=>/^D\d+-/i.test(hit.excluded)).length>=3 &&
         matches.some(hit=>hit.error<=41 && hit.keys.some(key=>equipmentMaterials.has(key)));
       const speedMatches=matches.filter(hit=>/speedup/i.test(hit.excluded) ||
@@ -608,13 +701,16 @@ async function scan(files,onProgress,signal) {
         }
         const bestKey=candidate.keys[0];
         const frame=tileFrame(image,tile);
+        const weapon=tab==='hero' && frame==='orange' && bestKey==='exclusive-fragments' &&
+          candidate.error<=49 && candidate.margin>=-10 && weaponRim(image,tile);
+        if (weapon) candidate={...candidate,excluded:'',reference:candidate.file};
         const fragmentFrame=heroFragment(bestKey) && candidate.error<=(tab==='hero' ? 49 : 46) &&
           candidate.scoringMargin>=10 && frame===bestKey.split('-')[0];
         if (fragmentFrame && candidate.excluded && candidate.margin>=(tab==='hero' ? -10 : -6)) {
           candidate={...candidate,excluded:'',reference:candidate.file};
         }
         let verifiedModule=false;
-        if (tab==='items' && candidate.excluded && bestKey==='vehicle-module-4' && frame==='purple' &&
+        if (tab==='items' && bestKey==='vehicle-module-4' && frame==='purple' &&
             candidate.error<=51 && candidate.scoringMargin>=12 && candidate.margin>=-9) {
           const level=await readLabel(worker,image,tile,true,text => /^lv([1-7])$/i.exec(text)?.[1]);
           verifiedModule=level.agreed && level.value==='4';
@@ -627,7 +723,7 @@ async function scan(files,onProgress,signal) {
         }
         let capture;
         if (!candidate.excluded) {
-          const matchIdentity=heroFragment(keys[0]) ? keys[0] : candidate.reference;
+          const matchIdentity=portraitFamily(keys[0],candidate.file) ? keys[0] : candidate.reference;
           const visual=tileFingerprint(image,tile,fingerprint);
           const duplicate=priorImages.find(previous=>previous.reference===matchIdentity &&
             previous.column===tile.column && !usedDuplicates.has(previous) && sameTile(visual,previous.visual));
@@ -646,7 +742,7 @@ async function scan(files,onProgress,signal) {
           candidate.error<=43 && candidate.scoringMargin>=8 && candidate.margin>=-5;
         const fuelFrame=proposed==='fuel' && ['purple','green'].includes(frame) && candidate.error<=40 &&
           candidate.scoringMargin>=18 && candidate.margin>=-5;
-        const looksLikeScoringItem=verifiedTicket || suggestedTicket || verifiedModule || fragmentFrame || confidentFragment ||
+        const looksLikeScoringItem=weapon || verifiedTicket || suggestedTicket || verifiedModule || fragmentFrame || confidentFragment ||
           pluginFrame || fuelFrame ||
           (speedupPage && speedup(proposed) && candidate.error<=58 && candidate.margin>=1) ||
           (candidate.error<=59 && (candidate.margin>=2 || candidate.error<=45 && candidate.margin>=-2));
@@ -664,15 +760,17 @@ async function scan(files,onProgress,signal) {
         }) : { value:null,agreed:true };
         if (key==='fuel' && fuelFrame && candidate.margin<-2 && ![10,50].includes(fuel.value)) key='';
         const quantity=candidate.excluded ? { value:null,agreed:false } :
-          await readLabel(worker,image,tile,false,parseWarehouseCount);
+          await readLabel(worker,image,tile,false,parseTileCount);
         let repeatedPortrait;
-        if (capture && tab==='hero' && heroFragment(key) && heroPortrait(candidate.file)) {
+        if (capture && tab==='hero' && portraitFamily(key,candidate.file) && heroPortrait(candidate.file)) {
           capture.quantity=quantity;
           // Scored fragments share a rarity, but overlapping screenshots only
-          // share a stack when the portrait, column, count and pixels agree.
-          repeatedPortrait=quantity.value && priorImages.find(previous=>previous.reference===key &&
+          // use the clearer read when the portrait, column and pixels agree.
+          // Never discard two confident but conflicting counts.
+          repeatedPortrait=priorImages.find(previous=>previous.reference===key &&
             previous.file===capture.file && previous.column===capture.column && !usedDuplicates.has(previous) &&
-            previous.quantity?.value?.count===quantity.value.count &&
+            previous.quantity && (!previous.quantity.agreed || !quantity.agreed ||
+              previous.quantity.value.count===quantity.value.count) &&
             (previous.quantity.agreed || quantity.agreed) &&
             sameTile(capture.visual,previous.visual,true));
         }
@@ -682,7 +780,9 @@ async function scan(files,onProgress,signal) {
           !candidate.excluded && candidate.scoringMargin>=13 && candidate.margin>=-10;
         const confidentAwakening=tab==='hero' && key==='awakening-badges' && frame==='red' &&
           candidate.error<=45 && candidate.scoringMargin>=12 && candidate.margin>=8;
-        const confidentFamily=verifiedTicket || confidentFragment || confidentPortrait || confidentAwakening ||
+        const universal=tab==='hero' && fragmentFrame && candidate.file==='hero_fragment_'+frame+'.png' &&
+          candidate.error<=46 && candidate.margin>=-5;
+        const confidentFamily=weapon || universal || verifiedModule || verifiedTicket || confidentFragment || confidentPortrait || confidentAwakening ||
           (speedup(key) && speedupPage && time.agreed && candidate.error<=58 && candidate.margin>=1) ||
           (key==='forging-stones' && candidate.error<=43 && candidate.margin>=-2 && candidate.scoringMargin>=18) ||
           (key==='orange-skill-books' && candidate.error<=37 && candidate.margin>=4 && candidate.scoringMargin>=12) ||
@@ -716,13 +816,13 @@ async function scan(files,onProgress,signal) {
           usedDuplicates.add(repeatedPortrait);
           duplicates++;
           capture.position=repeatedPortrait.position;
-          if (review.length<results[capture.position].review.length) results[capture.position]=result;
+          if (quantity.agreed && (!repeatedPortrait.quantity.agreed || review.length<results[capture.position].review.length)) results[capture.position]=result;
           continue;
         }
         if (capture) capture.position=results.length;
         // Each speedup family and duration is one stock. For other items the
         // exact reference keeps distinct seasonal, portrait and chest variants.
-        const identity=key && !heroFragment(key) && time.agreed && fuel.agreed && badgeAgreed && JSON.stringify([
+        const identity=key && !portraitFamily(key,candidate.file) && time.agreed && fuel.agreed && badgeAgreed && JSON.stringify([
           key,speedup(key) ? null : candidate.file,time.value,fuel.value
         ]);
         const entries=identity ? stock.get(identity) ?? [] : [];
