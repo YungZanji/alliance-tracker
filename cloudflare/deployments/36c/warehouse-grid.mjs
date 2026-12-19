@@ -109,16 +109,35 @@ export function warehouseTiles(image) {
   return tiles;
 }
 
-function selectedWarehouseTab(image,firstTileY) {
+// Full-width captures have the pale warehouse frame at both edges.
+// Retain their calibrated OCR scale and tab coordinates.
+function fullWidthPanel(bitmap) {
+  const sample=canvas(2,3).getContext('2d',{willReadFrequently:true});
+  let hits=0;
+  for (let i=0;i<3;i++) {
+    for (const side of [0,1]) {
+      sample.drawImage(bitmap,side*(bitmap.width-1),Math.floor(bitmap.height*(.35+i*.15)),1,1,side,i,1,1);
+      const [r,g,b]=sample.getImageData(side,i,1,1).data;
+      if (Math.abs(r-219)<18 && Math.abs(g-215)<18 && Math.abs(b-209)<18) hits++;
+    }
+  }
+  return hits>=5;
+}
+
+function selectedWarehouseTab(image,firstTile,fullWidth) {
+  // Anchor the tab strip to the measured four-column grid, ignoring desktop margins.
+  const firstTileY=firstTile.y;
+  const panelWidth=firstTile.size*4.96;
+  const origin=firstTile.x-panelWidth*(.045+.236*firstTile.column);
   const { width }=image;
   if (firstTileY<=width*.055) return '';
   const { data }=image.getContext('2d',{willReadFrequently:true}).getImageData(0,0,width,firstTileY);
   const tabNames=['items','hero','equipment','resources','speedup'];
   let previous=-1;
   let streak=0;
-  for (let y=Math.round(width*.055);y<firstTileY;y++) {
+  for (let y=fullWidth ? Math.round(width*.055) : 0;y<firstTileY;y++) {
     const shades=tabNames.map((_,i)=> {
-      const at=(y*width+Math.round(width*(.035+.198*i)))*4;
+      const at=(y*width+Math.round(fullWidth ? width*(.035+.198*i) : origin+panelWidth*(.05+.196*i)))*4;
       return { light:data[at]>192 && data[at+1]>185 && data[at+2]>176,
         dark:data[at]<85 && data[at+1]<75 && data[at+2]<65 };
     });
@@ -534,15 +553,18 @@ async function scan(files,onProgress,signal) {
       onProgress(index+1,files.length,file.name);
       let bitmap;
       try { bitmap=await readImage(file); }
-      catch { continue; }
-      const scale=Math.min(1,900/bitmap.width,2400/bitmap.height);
+      catch {
+        throw new Error('Could not read screenshot '+(index+1)+' ('+file.name+'). Select the file again or remove it and retry.');
+      }
+      const fullWidth=fullWidthPanel(bitmap);
+      const scale=Math.min(1,(fullWidth ? 900 : 1000)/bitmap.width,2400/bitmap.height);
       const image=canvas(Math.round(bitmap.width*scale),Math.round(bitmap.height*scale));
       image.getContext('2d',{willReadFrequently:true}).drawImage(bitmap,0,0,image.width,image.height);
       bitmap.close?.();
       const tiles=warehouseTiles(image);
       tileCount+=tiles.length;
       if (!tiles.length) continue;
-      const tab=selectedWarehouseTab(image,tiles[0].y);
+      const tab=selectedWarehouseTab(image,tiles[0],fullWidth);
       if (tab==='resources') continue;
       let matches=[];
       for (const [position,tile] of tiles.entries()) {

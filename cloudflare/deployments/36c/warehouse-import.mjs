@@ -20,7 +20,7 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
     '<div data-manual></div></details><details data-excluded hidden><summary>Outside the scoring list</summary>' +
     '<div data-excluded-tiles></div></details>' +
     '<div role="status" data-apply-status></div>' +
-    '<button type="button" class="btn btn-primary warehouse-apply" data-apply hidden>Apply confirmed items to My warehouse</button></details>';
+    '<button type="button" class="btn btn-primary warehouse-apply" data-apply hidden>Continue to submission</button></details>';
   const fileInput=host.querySelector('input');
   const scan=host.querySelector('[data-scan]');
   const review=host.querySelector('[data-review]');
@@ -105,7 +105,7 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
     confirmed.open=false;
     apply.hidden=true;
     applyStatus.textContent='';
-    scan.disabled=!fileInput.files.length;
+    scan.disabled=!photos.length;
     status.textContent='';
     progress.hidden=true;
     progress.removeAttribute('value');
@@ -201,11 +201,36 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
       originalCount:reading?.count, originalUnits:key==='fuel' ? fuelUnits : minutes };
   }
 
-  fileInput.onchange=()=>{ reset(); reportProgress(); };
+  const thumbnails=document.createElement('div');
+  thumbnails.className='stock-photos';
+  const actions=scan.parentElement;
+  actions.after(thumbnails);
+  let photos=[];
+  function choose(files) {
+    reset();
+    photos=files;
+    thumbnails.replaceChildren();
+    photos.slice(0,10).forEach((file,i)=>{
+      const remove=document.createElement('button');
+      remove.type='button';
+      remove.setAttribute('aria-label','Remove '+file.name);
+      remove.textContent='×';
+      const image=new Image();
+      image.src=URL.createObjectURL(file);
+      image.onload=image.onerror=()=>URL.revokeObjectURL(image.src);
+      remove.prepend(image);
+      remove.onclick=()=>{ if (!busy) choose(photos.filter((_,n)=>i!==n)); };
+      thumbnails.append(remove);
+    });
+    scan.disabled=!photos.length;
+    status.textContent=photos.length ? photos.length+' selected' : '';
+    reportProgress();
+  }
+  fileInput.onchange=()=>{ choose([...fileInput.files]); fileInput.value=''; };
   scan.onclick=async () => {
     if (busy) return;
     reset();
-    const files=[...fileInput.files];
+    const files=photos;
     if (files.length>10 || files.some(file => !supportedImage(file) || file.size>16*1024*1024)) {
       status.textContent='Choose up to ten PNG, JPEG, or WebP screenshots, up to 16 MB each.';
       return;
@@ -234,7 +259,18 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
       const candidates=results.filter(result=>!result.excluded);
       const fingerprints=await Promise.all(candidates.map(confirmationFingerprint));
       if (activeScan.signal.aborted) return;
-      progress.value=100;
+      progress.hidden=true;
+      thumbnails.hidden=true;
+      actions.hidden=true;
+      const change=document.createElement('button');
+      change.className='btn';
+      change.textContent='Change screenshots';
+      change.onclick=()=>{
+        actions.hidden=thumbnails.hidden=false;
+        change.remove();
+        choose(photos);
+      };
+      actions.before(change);
       resultsOutside=results.filter(result=>result.excluded);
       edits=candidates.map((result,index)=>previewRow(result,fingerprints[index]));
       reviewWrap.hidden=!review.childElementCount;
@@ -257,12 +293,13 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
       if (activeScan.signal.aborted) return;
       progress.hidden=true;
       console.error('Warehouse scan failed',error);
-      status.textContent='This scan could not finish. Try one smaller screenshot or enter counts manually.';
+      status.textContent=error.message?.startsWith('Could not read screenshot ') ? error.message :
+        'This scan could not finish. Try one smaller screenshot or enter counts manually.';
     } finally {
       activeScan=null;
       busy=false;
       fileInput.disabled=false;
-      scan.disabled=!fileInput.files.length;
+      scan.disabled=!photos.length;
       reportProgress();
     }
   };
@@ -270,6 +307,8 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
     if (excluded.open && !excludedTiles.childElementCount) edits.push(...resultsOutside.map(result=>previewRow(result)));
   };
   apply.onclick=async () => {
+    if (review.querySelector('[aria-pressed="false"]') &&
+        !window.confirm('Continue without the unconfirmed review tiles? Their quantities will be excluded.')) return;
     applyStatus.textContent='';
     for (const {row} of edits) row.querySelector('[data-issue]').textContent='';
     const totals={};
@@ -319,6 +358,7 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
     try {
       await applyDraft(totals);
       applied=true;
+      host.firstElementChild.open=false;
       for (const fingerprint of confirmedFingerprints) {
         previousConfirmations.delete(fingerprint);
         previousConfirmations.add(fingerprint);

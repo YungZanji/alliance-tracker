@@ -26,79 +26,140 @@ export function compactWarehouseCount(count) {
   return Math.floor(count * precision / scale) / precision + suffix;
 }
 
-function renderCount(count) {
-  const short = compactWarehouseCount(count);
-  const exact = counts.format(count);
-  if (short === exact) return document.createTextNode(exact);
-  const toggle = document.createElement('button');
-  toggle.type = 'button';
-  toggle.className = 'warehouse-count-toggle';
-  toggle.title = exact;
-  toggle.textContent = short;
-  toggle.setAttribute('aria-label', 'Exact count ' + exact + ', toggle display');
-  toggle.setAttribute('aria-pressed', 'false');
-  toggle.onclick = () => {
-    const expand = toggle.textContent === short;
-    toggle.textContent = expand ? exact : short;
-    toggle.setAttribute('aria-pressed', String(expand));
-  };
-  return toggle;
+function category(key) {
+  if (key.endsWith('-minutes')) return 'Speedups';
+  if (/plugin|vehicle|blueprints|wrenches/.test(key)) return 'Vehicle';
+  if (/cores|alloys|stones|minerals|pulse/.test(key)) return 'Equipment';
+  if (key==='badges') return 'Research';
+  return key==='fuel' ? 'Other' : 'Heroes';
 }
 
-function describe(submission) {
-  const view = document.createElement('div');
-  const lines = Object.entries(submission.items);
-  const heading = document.createElement('p');
-  heading.textContent = (lines.length ? 'Submitted ' : 'Cleared ') + stamp(submission.updatedAt);
-  view.append(heading);
-  if (!lines.length) return view;
-  const itemList = document.createElement('ul');
-  for (const [key,count] of lines) {
-    const line = document.createElement('li');
-    const name = document.createElement('span');
-    name.className = 'warehouse-item-title';
-    name.innerHTML = warehouseIconStrip(key);
-    name.append((warehouseItems[key]?.label || key) + ' · ', renderCount(count));
-    line.append(name);
-    itemList.append(line);
-  }
-  view.append(itemList);
-  return view;
-}
-
-function inventoryTiles(submission) {
-  const view = document.createElement('div');
-  const entries = Object.entries(submission.items);
-  if (!entries.length) {
-    view.textContent = 'This warehouse was cleared.';
-    return view;
-  }
-
-  const grid = document.createElement('ul');
-  grid.className = 'warehouse-tile-grid';
-  for (const [key, count] of entries) {
-    const tile = document.createElement('li');
-    const label = document.createElement('span');
-    label.className = 'warehouse-tile-label';
-    label.textContent = warehouseItems[key]?.label ?? key;
-    tile.title = label.textContent;
-    const icon = warehouseIcons[key]?.[0];
+function inventoryTiles({items}, edit) {
+  const view=document.createElement('div');
+  view.innerHTML=`<div class="stock-tools">
+    <select class="select" aria-label="View"><option>My items</option><option>All items</option></select>
+    <select class="select" aria-label="Category"><option>All categories</option></select>
+    <button type="button" class="btn">Show names</button>
+    <input class="input" type="search" placeholder="Find or add an item" aria-label="Find or add an item">
+  </div><ul class="stock-grid"></ul><p hidden>No matching items</p>`;
+  const [mode,group,names,search]=view.firstChild.children;
+  search.hidden=mode.hidden=!edit;
+  const grid=view.querySelector('ul');
+  const keys=Object.keys(edit ? warehouseItems : items);
+  for (const value of new Set(keys.map(category))) group.add(new Option(value,value));
+  for (const key of keys) {
+    const label=warehouseItems[key]?.label ?? key;
+    const count=items[key] ?? 0;
+    const li=document.createElement('li');
+    const button=document.createElement('button');
+    button.type='button';
+    button.title=label+' · '+counts.format(count);
+    button.setAttribute('aria-label',button.title);
+    button.dataset.item=key;
+    const icon=warehouseIcons[key]?.[0];
     if (icon) {
-      const image = document.createElement('img');
-      Object.assign(image, {
-        src: '/warehouse-icons/' + icon, alt: '', width: 40, height: 40,
-        loading: 'lazy', decoding: 'async'
-      });
-      tile.append(image);
+      const img=new Image(48,48);
+      img.src='/warehouse-icons/'+icon;
+      img.alt='';
+      button.append(img);
     }
-    const number = document.createElement('strong');
-    number.className = 'warehouse-tile-count';
-    number.append(renderCount(count));
-    tile.append(number, label);
-    grid.append(tile);
+    const number=document.createElement('strong');
+    number.textContent=compactWarehouseCount(count);
+    const caption=document.createElement('span');
+    caption.textContent=label;
+    button.append(number,caption);
+    button.onclick=()=>{
+      if (edit) return edit(key);
+      number.textContent=button.classList.toggle('expanded') ? counts.format(count) : compactWarehouseCount(count);
+    };
+    li.append(button);
+    grid.append(li);
   }
-  view.append(grid);
+  function filter() {
+    const term=search.value.trim().toLowerCase();
+    keys.forEach((key,i)=>{
+      grid.children[i].hidden=!!((group.selectedIndex && group.value!==category(key)) ||
+        (edit && !term && !items[key] && !mode.selectedIndex) ||
+        !(warehouseItems[key]?.label ?? key).toLowerCase().includes(term));
+    });
+    view.lastElementChild.hidden=!!grid.querySelector('li:not([hidden])');
+    grid.classList.toggle('named',!!term || names.getAttribute('aria-pressed')==='true');
+  }
+  names.onclick=()=>{
+    const show=names.getAttribute('aria-pressed')!=='true';
+    names.setAttribute('aria-pressed',String(show));
+    names.textContent=show ? 'Hide names' : 'Show names';
+    filter();
+  };
+  group.onchange=mode.onchange=search.oninput=filter;
+  filter();
   return view;
+}
+
+function popup(host,title,html) {
+  const dialog=document.createElement('dialog');
+  dialog.className='stock-dialog';
+  dialog.setAttribute('aria-label',title);
+  dialog.innerHTML='<h3></h3>'+html;
+  dialog.firstChild.textContent=title;
+  host.append(dialog);
+  dialog.addEventListener('close',()=>dialog.remove());
+  dialog.showModal();
+  return dialog;
+}
+
+function editCount(host,key,input) {
+  const dialog=popup(host,warehouseItems[key].label,`<form>
+    <input class="input" aria-label="New count" placeholder="Count or 16.9M" required>
+    <output></output><div class="stock-tools"></div>
+    <div class="stock-tools"><button type="button" class="btn">Cancel</button>
+    <button class="btn btn-primary">Save count</button></div></form>`);
+  const form=dialog.querySelector('form');
+  const field=form.querySelector('input');
+  field.value=input.value || '0';
+  function parse() {
+    const match=/^(\d+(?:\.\d+)?)([KMB]?)$/i.exec(field.value.trim());
+    const value=match ? Number(match[1]+'e'+({'':0,K:3,M:6,B:9}[match[2].toUpperCase()])) : NaN;
+    const valid=Number.isSafeInteger(value) && value>=0 && value<=1e9;
+    field.setCustomValidity(valid ? '' : 'Enter a whole count from 0 to 1B.');
+    form.querySelector('output').textContent=valid ? counts.format(value) : field.validationMessage;
+    return value;
+  }
+  for (const delta of [-1,1,100,1000,10000,1000000]) {
+    const btn=document.createElement('button');
+    btn.type='button';
+    btn.className='btn';
+    btn.textContent=delta===-1 ? '−1' : '+'+compactWarehouseCount(delta);
+    btn.onclick=()=>{ field.value=Math.max(0,Math.min(1e9,(parse()||0)+delta)); parse(); };
+    form.querySelector('.stock-tools').append(btn);
+  }
+  field.oninput=parse;
+  form.querySelector('div:last-child button').onclick=()=>dialog.close();
+  form.onsubmit=event=>{
+    event.preventDefault();
+    const value=parse();
+    if (!field.checkValidity()) return;
+    input.value=value;
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    dialog.close();
+  };
+  parse();
+  field.select();
+}
+
+function missingChoice(host,missing) {
+  const dialog=popup(host,missing.length+' items missing from this scan',`<p>Scanned counts replace existing values. Choose what happens to the rest.</p>
+    <details><summary>Review missing items</summary></details>
+    <button class="btn btn-primary" value="keep">Keep missing counts</button>
+    <button class="btn" value="replace">Replace entire warehouse</button>
+    <button class="btn" value="cancel">Cancel</button>`);
+  for (const [key,value] of missing) {
+    const row=document.createElement('p');
+    row.textContent=warehouseItems[key].label+' · '+counts.format(value);
+    dialog.querySelector('details').append(row);
+  }
+  for (const button of dialog.querySelectorAll('button')) button.onclick=()=>dialog.close(button.value);
+  return new Promise(resolve=>dialog.onclose=()=>resolve(dialog.returnValue));
 }
 
 function estimateGrid(submission, selectedDay) {
@@ -315,7 +376,7 @@ export function mountWarehouseAdmin(main) {
 
 export function mountWarehouseSubmissions(host, useWarehouse) {
   host.innerHTML = '<section class="panel warehouse-guide" aria-label="Warehouse workflow">' +
-    '<ol class="warehouse-steps"><li>Scan</li><li>Review</li><li>Apply</li><li>Submit</li></ol>' +
+    '<ol class="warehouse-steps"><li>Upload</li><li>Review</li><li>Submit</li></ol>' +
     '<p data-warehouse-state role="status">Loading warehouse…</p><p data-warehouse-receipt hidden></p></section>' +
     '<div data-import></div><details data-warehouse class="panel duel-calc-import" open><summary>My warehouse</summary>' +
     '<p class="muted">Review or edit your counts, then share them with your leaders.</p>' +
@@ -323,7 +384,7 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
     '<button type="button" class="btn" data-compare hidden>Compare with latest submission</button>' +
     '<form hidden novalidate><div class="duel-calc-tools">' +
     '<button class="btn btn-primary" type="submit">Submit warehouse to leaders</button></div>' +
-    '<div data-draft-list></div><details data-edit-inventory><summary>Edit warehouse counts</summary><div class="warehouse-items"></div>' +
+    '<div data-draft-list></div><details data-edit-inventory><summary>Warehouse options</summary><div class="warehouse-items" hidden></div>' +
     '<div class="duel-calc-tools"><button class="btn" type="button" data-reset>Clear draft</button>' +
     '<button class="btn" type="button" data-view>Reload submitted counts</button>' +
     '<button class="btn" type="button" data-clear>Clear submitted warehouse</button></div></details></form>' +
@@ -336,6 +397,7 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
   const savedView=find('[data-saved]');
   const draftList=find('[data-draft-list]');
   const submit=form.querySelector('[type=submit]');
+  form.append(submit.parentElement);
   const retry=find('[data-retry]');
   const compare=find('[data-compare]');
   const inputs=new Map();
@@ -359,10 +421,10 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
       step=0;
       instruction='Scanning screenshots on this device…';
     } else if (progress?.canApply && !progress.applied) {
-      step=progress.review ? 1 : 2;
+      step=1;
       instruction=progress.selected+' confirmed'+(progress.review ? ' · '+progress.review+' to review' : '');
-      if (progress.selected) {
-        label='Apply '+progress.selected+' confirmed';
+      if (progress.selected && !progress.review) {
+        label='Continue with '+progress.selected+' confirmed';
         action=progress.apply;
       } else if (progress.review) {
         label='Review detected items';
@@ -371,17 +433,17 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
     } else if (pending) {
       instruction='Updating your warehouse…';
     } else if (!compare.hidden) {
-      step=3;
+      step=2;
       instruction='A newer submission is available. Your draft is still here.';
       label='Compare submissions';
       action=()=>compare.click();
     } else if (dirty) {
-      step=3;
+      step=2;
       instruction=submit.disabled ? 'Enter counts to submit your warehouse.' : 'Draft ready to submit. Leaders can see it after you submit.';
       label=replacing ? 'Replace latest submission' : 'Submit to leaders';
       if (!submit.disabled) action=()=>{
         warehouse.open=true;
-        warehouse.scrollIntoView({block:'start'});
+        warehouse.scrollIntoView({block:'start',behavior:'instant'});
         form.requestSubmit(submit);
       };
     } else if (progress?.canScan && !progress.applied) {
@@ -409,7 +471,7 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
   }
   function updateSubmit() {
     submit.textContent=replacing ? 'Replace latest submission with this draft' : 'Submit warehouse to leaders';
-    submit.disabled=!!pending || (!Object.keys(readDraft()).length && !firstInvalid());
+    submit.disabled=!!pending || !!progress?.busy || (progress?.canApply && !progress.applied) || !dirty || (!Object.keys(readDraft()).length && !firstInvalid());
     updateWorkflow();
   }
   let current=null;
@@ -454,13 +516,26 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
   }
   function showDraft(appliedItems) {
     const items=readDraft();
-    const list=document.createElement('ul');
-    for (const [key,count] of Object.entries(items)) {
-      const row=document.createElement('li');
-      row.append(warehouseItems[key].label+' · ', renderCount(count));
-      list.append(row);
+    const grid=inventoryTiles({items},key=>editCount(host,key,inputs.get(key)));
+    const changes=document.createElement('details');
+    const summary=document.createElement('summary');
+    changes.append(summary);
+    const old=current?.items ?? {};
+    let flagged=0;
+    for (const key of new Set([...Object.keys(old),...Object.keys(items)])) {
+      const before=old[key] ?? 0, after=items[key] ?? 0;
+      if (before===after) continue;
+      const row=document.createElement('p');
+      const unusual=before>=10 && (after>=before*5 || after<=before/5);
+      if (unusual) flagged++;
+      row.textContent=(unusual ? 'Check · ' : '')+warehouseItems[key].label+' · '+
+        counts.format(before)+' → '+counts.format(after)+' ('+(after>before?'+':'')+counts.format(after-before)+')';
+      changes.append(row);
     }
-    draftList.replaceChildren(list.childElementCount ? list : 'Your warehouse draft is empty.');
+    summary.textContent=(changes.childElementCount-1)+' changes since submission'+(flagged ? ' · '+flagged+(flagged===1?' large change':' large changes') : '');
+    if (flagged) summary.style.color='var(--amber)';
+    changes.hidden=!Object.keys(old).length || changes.childElementCount===1;
+    draftList.replaceChildren(changes,grid);
     updateSubmit();
     useWarehouse(items,appliedItems);
   }
@@ -473,7 +548,7 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
     dirty=Boolean(draft);
     draftRevision=draft?.revision ?? submission?.revision ?? 0;
     restore(draft?.items ?? submission?.items);
-    savedView.replaceChildren(submission ? describe(submission) : 'Nothing submitted yet.');
+    savedView.replaceChildren(submission ? inventoryTiles(submission) : 'Nothing submitted yet.');
   }
   function run(operation) {
     if (pending) return pending;
@@ -505,7 +580,16 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
       const data=await request(path);
       memberId=data.memberId;
       if (reloadSubmitted) storeDraft(null);
-      const draft=storedDraft();
+      let draft=storedDraft();
+      // A reload can interrupt the PUT response before the browser clears its draft.
+      // Only reconcile an acknowledged revision with exactly the same snapshot.
+      const saved=data.submission;
+      if (draft && saved && saved.revision>draft.revision &&
+          Object.keys(saved.items).length===Object.keys(draft.items).length &&
+          Object.entries(draft.items).every(([key,count])=>saved.items[key]===count)) {
+        storeDraft(null);
+        draft=null;
+      }
       show(data.submission,draft);
       replacing=false;
       retry.hidden=true;
@@ -525,8 +609,8 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
     if (owner!==memberId) throw new Error('Your account changed. Refresh the page.');
     replacing=true;
     current=submission;
-    savedView.replaceChildren(submission ? describe(submission) : 'Nothing submitted yet.');
-    savedView.parentElement.open=true;
+    savedView.replaceChildren(submission ? inventoryTiles(submission) : 'Nothing submitted yet.');
+    savedView.parentElement.open=false;
     status.textContent='Check Last submitted against your draft. Submit again to replace the saved counts with your draft.';
     draftRevision=submission?.revision ?? 0;
     compare.hidden=true;
@@ -536,8 +620,14 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
     if (form.hidden) await load();
     if (form.hidden) throw new Error('Could not load My warehouse. Try applying the scan again.');
     if (pending) throw new Error('Wait for the warehouse to finish saving, then apply again.');
-    dirty=true;
     const previous=readDraft();
+    const missing=Object.entries(previous).filter(([key,value])=>value && !Object.hasOwn(items,key));
+    if (missing.length) {
+      const choice=await missingChoice(host,missing);
+      if (!choice || choice==='cancel') throw new Error('Draft unchanged.');
+      if (choice==='replace') for (const input of inputs.values()) input.value='';
+    }
+    dirty=true;
     for (const [key,value] of Object.entries(items)) inputs.get(key).value=value;
     warehouse.open=true;
     const needsRecruitReview=previous['prime-recruits'] && !Object.hasOwn(items,'prime-recruits') &&
@@ -549,8 +639,8 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
     if (!firstInvalid()) storeDraft(readDraft());
     showDraft(items);
     warehouse.querySelector('summary').focus({preventScroll:true});
-    warehouse.scrollIntoView({block:'start'});
-  },()=>memberId,next=>{ progress=next; updateWorkflow(); });
+    warehouse.scrollIntoView({block:'start',behavior:'instant'});
+  },()=>memberId,next=>{ progress=next; updateSubmit(); });
   function save(items) {
     return run(async ()=>{
       const { submission }=await request(path,{
@@ -561,12 +651,13 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
       replacing=false;
       compare.hidden=true;
       show(submission);
-      savedView.parentElement.open=true;
+      savedView.parentElement.open=false;
       status.textContent=Object.keys(items).length ? 'Warehouse submitted to leaders.' : 'Submitted warehouse cleared.';
     });
   }
   form.addEventListener('submit',event=>{
     event.preventDefault();
+    if (submit.disabled) return;
     const invalid=firstInvalid();
     if (invalid) {
       find('[data-edit-inventory]').open=true;
