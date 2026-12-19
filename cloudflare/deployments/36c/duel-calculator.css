@@ -190,7 +190,12 @@
 }
 .warehouse-tile-grid li { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 2px 6px; align-items: center; }
 .warehouse-tile-grid img { grid-column: 1; width: 36px; height: 36px; object-fit: contain; border-radius: 6px; }
-.warehouse-tile-count { grid-column: 2; font-variant-numeric: tabular-nums; text-align: end; overflow-wrap: anywhere; }
+.warehouse-tile-count { grid-column: 2; font-variant-numeric: tabular-nums; text-align: end; white-space: nowrap; }
+.warehouse-count-toggle {
+  border: 0; background: transparent; color: inherit; font: inherit; padding: 0;
+  cursor: pointer; white-space: nowrap; text-decoration: underline dotted; text-underline-offset: 3px;
+}
+.warehouse-tile-count:has([aria-pressed="true"]) { grid-column: 1 / -1; font-size: .85rem; }
 .warehouse-tile-label { grid-column: 1 / -1; font-size: .75rem; color: var(--muted); line-height: 1.25; overflow-wrap: anywhere; }
 .warehouse-estimates { grid-template-columns: repeat(3, minmax(0,1fr)); }
 .warehouse-estimates dd { margin: 3px 0 0; font-weight: 750; font-variant-numeric: tabular-nums; }
@@ -201,7 +206,9 @@
   .warehouse-team-tools > :first-child, .warehouse-team-tools > button { grid-column: 1 / -1; }
   .warehouse-member { grid-template-columns: minmax(0, 1fr); }
   .warehouse-member-actions button { width: 100%; }
-  .warehouse-tile-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 105px), 1fr)); }
+  .warehouse-tile-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 116px), 1fr)); }
+  .warehouse-tile-grid img { width: 28px; height: 28px; }
+  .warehouse-tile-count { font-size: .875rem; }
   .warehouse-estimates { grid-template-columns: repeat(2, minmax(0,1fr)); }
 }
 @media (max-width: 680px) {

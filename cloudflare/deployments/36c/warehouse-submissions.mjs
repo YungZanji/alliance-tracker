@@ -18,6 +18,33 @@ async function request(url, options) {
   return data;
 }
 
+// Truncate to three significant digits so inventory never appears overstated.
+export function compactWarehouseCount(count) {
+  if (count < 10000) return counts.format(count);
+  const [scale, suffix] = count >= 1e9 ? [1e9, 'B'] : count >= 1e6 ? [1e6, 'M'] : [1e3, 'K'];
+  const precision = count >= 100 * scale ? 1 : count >= 10 * scale ? 10 : 100;
+  return Math.floor(count * precision / scale) / precision + suffix;
+}
+
+function renderCount(count) {
+  const short = compactWarehouseCount(count);
+  const exact = counts.format(count);
+  if (short === exact) return document.createTextNode(exact);
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'warehouse-count-toggle';
+  toggle.title = exact;
+  toggle.textContent = short;
+  toggle.setAttribute('aria-label', 'Exact count ' + exact + ', toggle display');
+  toggle.setAttribute('aria-pressed', 'false');
+  toggle.onclick = () => {
+    const expand = toggle.textContent === short;
+    toggle.textContent = expand ? exact : short;
+    toggle.setAttribute('aria-pressed', String(expand));
+  };
+  return toggle;
+}
+
 function describe(submission) {
   const view = document.createElement('div');
   const lines = Object.entries(submission.items);
@@ -31,7 +58,7 @@ function describe(submission) {
     const name = document.createElement('span');
     name.className = 'warehouse-item-title';
     name.innerHTML = warehouseIconStrip(key);
-    name.append((warehouseItems[key]?.label || key) + ' · ' + counts.format(count));
+    name.append((warehouseItems[key]?.label || key) + ' · ', renderCount(count));
     line.append(name);
     itemList.append(line);
   }
@@ -66,7 +93,7 @@ function inventoryTiles(submission) {
     }
     const number = document.createElement('strong');
     number.className = 'warehouse-tile-count';
-    number.textContent = counts.format(count);
+    number.append(renderCount(count));
     tile.append(number, label);
     grid.append(tile);
   }
@@ -430,7 +457,7 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
     const list=document.createElement('ul');
     for (const [key,count] of Object.entries(items)) {
       const row=document.createElement('li');
-      row.textContent=warehouseItems[key].label+' · '+counts.format(count);
+      row.append(warehouseItems[key].label+' · ', renderCount(count));
       list.append(row);
     }
     draftList.replaceChildren(list.childElementCount ? list : 'Your warehouse draft is empty.');
