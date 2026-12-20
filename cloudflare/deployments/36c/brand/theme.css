@@ -246,7 +246,16 @@ html[data-theme="dark"] .power-tier.intermediate{--tier:#9aceff}
 .duel-settings-group [role="status"]:empty { display: none; }
 
 .mobile-quick-nav { display: none; }
-.duel-latest-day { margin-bottom: 12px; min-height: 44px; }
+.duel-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.duel-actions:empty{display:none}
+.duel-latest-day{min-height:44px}
+.duel-actions .duel-live-context{margin:0 0 0 auto;padding:4px 10px;border:1px solid var(--line);border-radius:12px;background:var(--card-2);color:var(--muted);font-size:.78rem;line-height:1.35;text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:580px){
+ .duel-actions{display:grid;grid-template-columns:1fr 1fr}
+ .duel-actions .duel-latest-day{font-size:.82rem;line-height:1.25;padding:6px 8px;white-space:normal}
+ .duel-actions .duel-live-context{font-size:.73rem;padding:3px 6px}
+ .duel-actions .duel-live-context:only-child{grid-column:1/-1}
+}
 @media (max-width: 760px) {
   .mobile-quick-nav {
     display: grid;
@@ -297,7 +306,7 @@ html[data-theme="dark"] .power-tier.intermediate{--tier:#9aceff}
 #cycle-select{max-width:100%;min-width:0!important}
 .league-heading{min-width:0}
 .league-heading select{font-size:clamp(.8rem,2.8vw,1rem)}
-.league-results,.draw-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}
+.league-results{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}
 .league-result,.league-panel,.draw-pair{border:1px solid var(--line);border-radius:12px;background:var(--card-2);overflow-wrap:anywhere}
 .league-result{padding:12px;text-align:left}
 .league-result>div{margin:5px 0}
@@ -310,13 +319,33 @@ html[data-theme="dark"] .power-tier.intermediate{--tier:#9aceff}
 .league-panel th{position:sticky;top:0;background:var(--card)}
 .league-panel th:last-child{text-align:right}
 .draw-grid h3{margin:0 0 10px;font-size:.93rem;color:var(--blue-2)}
-.draw-pair{overflow:hidden;margin-bottom:9px;background:var(--card)}
+/* Equal-height rounds keep every parent centered between its two feeders. */
+.draw-scroll{max-width:100%;overflow-x:auto;scrollbar-color:var(--blue) var(--card);padding:6px 0 10px}
+.draw-scroll:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+.draw-grid{--arm:18px;--wire:color-mix(in srgb,var(--blue) 75%,var(--line));display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:calc(2 * var(--arm));min-width:880px}
+.draw-grid section{display:grid;grid-template-rows:auto 1fr;min-width:0}
+.draw-matches{display:grid;grid-auto-rows:1fr}
+.draw-slot{display:grid;align-items:center;position:relative;padding:6px 0}
+.draw-pair{overflow:hidden;background:var(--card)}
+.draw-grid section:not(:first-child) .draw-slot::before,
+.draw-grid section:not(:last-child) .draw-slot::after{
+ content:"";position:absolute;width:var(--arm);box-sizing:border-box;pointer-events:none
+}
+.draw-slot::before{right:100%;top:50%;border-top:2px solid var(--wire)}
+.draw-slot::after{left:100%;height:calc(50% + 1px);border-right:2px solid var(--wire)}
+.draw-slot:nth-child(odd)::after{top:50%;border-top:2px solid var(--wire);border-top-right-radius:7px}
+.draw-slot:nth-child(even)::after{bottom:calc(50% - 2px);border-bottom:2px solid var(--wire);border-bottom-right-radius:7px}
+.draw-grid section:last-child .draw-pair{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-soft)}
+@media(max-width:700px){
+ .draw-grid{--arm:12px;min-width:760px;font-size:.9rem}
+ .draw-grid h3{font-size:.82rem}
+ .draw-grid .draw-team{padding:7px}
+}
 .draw-team{display:flex;align-items:center;gap:6px;padding:8px 10px;font-variant-numeric:tabular-nums}
 .draw-team+.draw-team{border-top:1px solid var(--line)}
 .draw-team small{margin-left:auto;white-space:nowrap}
-@media(max-width:980px){.league-results,.draw-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:980px){.league-results{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){
- .draw-grid{grid-template-columns:1fr}
  .league-panel{padding-inline:10px}
  .league-panel :is(th,td){padding:8px 4px;font-size:.8rem}
  .league-result{padding:9px;font-size:.87rem}

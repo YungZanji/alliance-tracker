@@ -56,3 +56,6 @@ assert.equal(draw.match(/draw-team win/g)?.length,8);
 assert.equal(draw.match(/draw-team loss/g)?.length,8);
 assert(!draw.includes('Won by'));
 assert(!leagueMarkup({openingAvailable:true,teams,latestTeams:teams}).includes('draw-team win'));
+assert.deepEqual(draw.split('<div class="draw-matches">').slice(1).map(round=>
+  (round.match(/class="draw-slot"/g)||[]).length),[8,4,2,1]);
+assert(app.includes('class="duel-actions"'));

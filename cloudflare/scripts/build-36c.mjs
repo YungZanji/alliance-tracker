@@ -214,7 +214,7 @@ let html = fs.readFileSync(htmlPath, 'utf8')
     '<link rel="icon" href="/brand/alliance-36c-favicon.svg" type="image/svg+xml" sizes="any">',
     '<link rel="apple-touch-icon" href="/brand/alliance-36c-favicon-180.png" sizes="180x180">'
   ].join('\n  '))
-  .replace('</head>', '<link rel="stylesheet" href="/brand/theme.css?v=13">\n</head>');
+  .replace('</head>', '<link rel="stylesheet" href="/brand/theme.css?v=14">\n</head>');
 fs.writeFileSync(htmlPath, html);
 
 fs.cpSync(path.join(root, 'deployments/36c/migrations'), path.join(out, 'migrations'), { recursive: true });
@@ -372,7 +372,7 @@ fs.writeFileSync(appPath, "import { mountDuelTargets, targetScoreCell } from './
     day.officialAllianceScore != null || (day.captured && day.playerScoresAvailable !== false && day.calculatedTotal != null)
   ).sort((a, b) => b.dayIndex - a.dayIndex)[0];
   const metricOptions`);
-  replace('    <section class="day-grid">', `    \${latestDay ? '<button type="button" class="btn duel-latest-day">Jump to latest scored day</button>' : ''}
+  replace('    <section class="day-grid">', `    <div class="duel-actions">\${latestDay ? '<button type="button" class="btn duel-latest-day">Jump to latest scored day</button>' : ''}</div>
     <section class="day-grid">`);
   replace("  renderDuelTable();\n}\n\nfunction dayCard", `  document.querySelector('.duel-latest-day')?.addEventListener('click', () => {
     const metric = document.getElementById('duel-metric');
@@ -434,6 +434,10 @@ let ranks=fs.readFileSync(ranksPath,'utf8');
 const rankPattern=/const allianceRank = metric === 'weekly'[\s\S]*?Number\(row.dayAlliancePositions\?\.\[dayIndex\] \|\| fallbackAllianceRank\);/;
 if(!rankPattern.test(ranks))throw new Error('Duel rank renderer changed');
 ranks=ranks.replace(rankPattern,'const allianceRank = fallbackAllianceRank;');
+const syncInsert="if (!existing) host.insertAdjacentElement('afterbegin', panel);";
+if (!ranks.includes(syncInsert)) throw Error('Duel sync label mount changed');
+ranks=ranks.replace(syncInsert,"if (!existing) host.querySelector('.duel-actions')?.append(panel);")
+  .replace("panel.className = 'method-box duel-live-context';","panel.className = 'duel-live-context';");
 fs.writeFileSync(ranksPath,ranks);
 
 fs.writeFileSync(path.join(out, 'wrangler.jsonc'), JSON.stringify({

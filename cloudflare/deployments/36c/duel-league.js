@@ -54,13 +54,13 @@ function titleDraw(league) {
         const mark=result?'<span aria-label="'+(result==='win'?'Won':'Lost')+'">'+(result==='win'?'✓':'×')+'</span>':'';
         return `<div class="draw-team ${result}"><strong>${escapeHTML(t.alliance_abbr)}</strong>${mark}<small>State ${Number(t.server_id)}</small></div>`;
       };
-      lines.push(`<div class="draw-pair">${label(a)}${label(b)}</div>`);
+      lines.push(`<div class="draw-slot"><div class="draw-pair">${label(a)}${label(b)}</div></div>`);
     }
-    rounds.push(`<section><h3>Week ${week+1} · ${['Round of 16','Quarterfinal','Semifinal','Final'][week]}</h3>${lines.join('')}</section>`);
+    rounds.push(`<section><h3>Week ${week+1} · ${['Round of 16','Quarterfinal','Semifinal','Final'][week]}</h3><div class="draw-matches">${lines.join('')}</div></section>`);
     slots=winners;
   }
   return `<details class="league-panel"><summary>All 16 alliances · Title bracket</summary>
-    <div class="draw-grid">${rounds.join('')}</div></details>`;
+    <div class="draw-scroll" tabindex="0" role="region" aria-label="Championship bracket, scroll horizontally for later rounds"><div class="draw-grid">${rounds.join('')}</div></div></details>`;
 }
 function finalScores(rows) {
   if(!rows?.length)return '';
