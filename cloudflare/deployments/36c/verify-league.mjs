@@ -48,3 +48,11 @@ console.log('Verified distinct current opponent, defeated-by-36C, other exits an
 const finals=leagueMarkup({teams:progressField,latestTeams:progressField,standings:[{name:'<member>',position:37,score:601585255}]});
 assert(finals.includes('601,585,255') && finals.includes('>37</td>') && finals.includes('&lt;member&gt;'));
 assert(!markup.includes('Final in-game standings'));
+
+const draw=leagueMarkup({openingAvailable:true,teams,latestTeams:teams.map((t,i)=>({...t,round_result:i%2?'0':'1'})),
+  cycles:['2026-12-20'],cycleId:'2026-12-20'});
+assert(draw.includes('December 20, 2026 – January 16, 2027'));
+assert.equal(draw.match(/draw-team win/g)?.length,8);
+assert.equal(draw.match(/draw-team loss/g)?.length,8);
+assert(!draw.includes('Won by'));
+assert(!leagueMarkup({openingAvailable:true,teams,latestTeams:teams}).includes('draw-team win'));

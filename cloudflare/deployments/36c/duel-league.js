@@ -30,10 +30,10 @@ export function cardState(team,week,ownHistory,currentId) {
  if(titleStatus(team,week)==='eliminated')return {kind:'out',label:'× Eliminated'};
  return {kind:'contender',label:'◆ Potential opponent'};
 }
-function leagueDates(start) {
+export function leagueDates(start) {
   const date=new Date(start+'T00:00:00Z');
   if(!Number.isFinite(+date))return start;
-  const format=new Intl.DateTimeFormat('en',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+  const format=new Intl.DateTimeFormat('en',{month:'long',day:'numeric',year:'numeric',timeZone:'UTC'});
   return format.format(date)+' – '+format.format(new Date(+date+27*86400000));
 }
 function titleDraw(league) {
@@ -48,18 +48,23 @@ function titleDraw(league) {
       const x=records.get(a?.alliance_id)?.[week],y=records.get(b?.alliance_id)?.[week];
       const winner=a && b && x+y===1 ? (x===1?a:b) : null;
       winners.push(winner);
-      const label=t=>t?escapeHTML(t.alliance_abbr)+' · '+Number(t.server_id):'TBD';
-      lines.push(`<p style="margin:8px 0">${label(a)} vs ${label(b)}${winner?'<br><strong>Won by '+escapeHTML(winner.alliance_abbr)+'</strong>':''}</p>`);
+      const label=t=>{
+        if(!t)return '<div class="draw-team muted">TBD</div>';
+        const result=!winner?'':winner===t?'win':'loss';
+        const mark=result?'<span aria-label="'+(result==='win'?'Won':'Lost')+'">'+(result==='win'?'✓':'×')+'</span>':'';
+        return `<div class="draw-team ${result}"><strong>${escapeHTML(t.alliance_abbr)}</strong>${mark}<small>State ${Number(t.server_id)}</small></div>`;
+      };
+      lines.push(`<div class="draw-pair">${label(a)}${label(b)}</div>`);
     }
-    rounds.push(`<section><strong>Week ${week+1}</strong>${lines.join('')}</section>`);
+    rounds.push(`<section><h3>Week ${week+1} · ${['Round of 16','Quarterfinal','Semifinal','Final'][week]}</h3>${lines.join('')}</section>`);
     slots=winners;
   }
-  return `<details style="margin:16px auto;text-align:left"><summary style="cursor:pointer;padding:10px">All 16 alliances · Title bracket</summary>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px;padding:10px">${rounds.join('')}</div></details>`;
+  return `<details class="league-panel"><summary>All 16 alliances · Title bracket</summary>
+    <div class="draw-grid">${rounds.join('')}</div></details>`;
 }
 function finalScores(rows) {
   if(!rows?.length)return '';
-  return `<details style="margin:12px auto;text-align:left"><summary style="cursor:pointer;padding:10px">Final in-game standings · ${rows.length} players</summary>
+  return `<details class="league-panel"><summary>Final in-game standings · ${rows.length} players</summary>
     <p>Game ranks and league points from the last Week 4 ranking capture. Save-week adjustments apply separately to contribution.</p>
     <label>Find player <input class="input" type="search" data-final-player maxlength="80" style="width:100%"></label>
     <div style="overflow:auto;max-height:52vh;margin-top:10px"><table style="width:100%;min-width:0;font-variant-numeric:tabular-nums">
@@ -73,12 +78,12 @@ function leagueHistory(league,history) {
     `<option value="${escapeHTML(id)}" ${league.cycleId===id?'selected':''}>${i?'':'Latest · '}${escapeHTML(leagueDates(id))}</option>`).join('')}</select></label>`:'';
   const games=(league.matches||[]).filter(m=>history.length || m.cycle_week!==1).map(m=>{
     const outcome=history[m.cycle_week-1];
-    return `<div style="border:1px solid #89704566;border-radius:10px;padding:10px;overflow-wrap:anywhere">
+    return `<div class="league-result ${outcome===1?'win':outcome===0?'loss':''}" >
       <small>Week ${Number(m.cycle_week)} · ${outcome===1?'Won':outcome===0?'Lost':'Pending'}</small>
       <div><strong>${escapeHTML(m.opponent_abbr)}</strong> · State ${escapeHTML(m.opponent_state)}</div>
       <small>${escapeHTML(m.opponent_name)}</small></div>`;
   }).join('');
-  return select+(games?`<section aria-label="36C opponents" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:8px;margin:12px 0">${games}</section>`:'');
+  return select+(games?`<section aria-label="36C opponents" class="league-results">${games}</section>`:'');
 }
 export function leagueMarkup(league) {
   const stages=opponentStages(league.teams||[]);
@@ -88,7 +93,7 @@ export function leagueMarkup(league) {
   const next=stages[wins]?.teams.filter(t=>{const h=roundHistory(current.get(t.alliance_id));return h.length>=wins&&!h.slice(0,wins).includes(0);})||[];
   const nextLabel=ownHistory.includes(0)?'36C is outside the title path':wins===4?'36C won the league':next.length===1?'Current opponent: '+next[0].alliance_abbr:next.length>1?'Next opponent: awaiting results':'';
   const currentId=!ownHistory.includes(0)&&next.length===1?next[0].alliance_id:null;
-  return `<header class="league-heading"><div class="eyebrow">36C · DUEL LEAGUE</div><h1>Road to the Final</h1><p>Confirmed results update after each sync.</p>${leagueHistory(league,ownHistory)}${finalScores(league.standings)}${titleDraw(league)}${nextLabel?`<div class="league-matchup"><span class="league-matchup-label">${currentId?'CURRENT MATCHUP':'36C TITLE PATH'}</span><strong aria-label="${escapeHTML(nextLabel)}">${currentId?'36C <span aria-hidden="true">vs</span> '+escapeHTML(next[0].alliance_abbr):escapeHTML(nextLabel)}</strong><p>${currentId?'State '+escapeHTML(next[0].server_id)+' · '+escapeHTML(next[0].alliance_name):''}</p></div>`:''}${league.group?`<p class="muted">Group ${escapeHTML(league.group.replaceAll('_','-'))}${ownHistory.length?' · '+ownHistory.length+' completed round'+(ownHistory.length===1?'':'s'):''}</p>`:''}</header>
+  return `<header class="league-heading"><div class="eyebrow">36C · STATE 261</div><h1>Duel League</h1>${leagueHistory(league,ownHistory)}${finalScores(league.standings)}${titleDraw(league)}${nextLabel?`<div class="league-matchup"><span class="league-matchup-label">${currentId?'CURRENT MATCHUP':'LEAGUE RESULT'}</span><strong aria-label="${escapeHTML(nextLabel)}">${currentId?'36C <span aria-hidden="true">vs</span> '+escapeHTML(next[0].alliance_abbr):escapeHTML(nextLabel)}</strong><p>${currentId?'State '+escapeHTML(next[0].server_id)+' · '+escapeHTML(next[0].alliance_name):''}</p></div>`:''}${league.group?`<p class="muted">Group ${escapeHTML(league.group.replaceAll('_','-'))}${ownHistory.length?' · '+ownHistory.length+' completed round'+(ownHistory.length===1?'':'s'):''}</p>`:''}</header>
     ${!stages.length?'<div class="empty">Waiting for a complete week-one league capture to establish the opening bracket.</div>':`<div class="league-path">${stages.map(stage=>`<section class="league-stage ${stage.week<=wins?'round-complete':stage.week===wins+1?'round-current':'round-future'}"><div class="league-stage-head"><h2><span class="league-round-number">${stage.week}</span> ${['Opening Match','Quarterfinal','Semifinal','Final'][stage.week-1]}</h2><span>${stage.teams.length===1?'Opening opponent':stage.teams.filter(t=>titleStatus(current.get(t.alliance_id)||t,stage.week)!=='eliminated').length+' contenders remaining'}</span></div><div class="league-candidates">${[...stage.teams].sort((a,b)=>(titleStatus(current.get(a.alliance_id)||a,stage.week)==='eliminated')-(titleStatus(current.get(b.alliance_id)||b,stage.week)==='eliminated')).map(seed=>{
       const team=current.get(seed.alliance_id)||seed;
       const visual=cardState(team,stage.week,ownHistory,currentId);

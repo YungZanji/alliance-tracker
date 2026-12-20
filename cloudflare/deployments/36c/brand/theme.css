@@ -281,3 +281,45 @@ html[data-theme="dark"] .power-tier.intermediate{--tier:#9aceff}
   .shell:has(.warehouse-mobile-action:not([hidden])) .mobile-quick-nav { display: none; }
   .lifetime-leaderboard .panel-head .my-rank-button { min-height: 44px; }
 }
+
+/* Default actions, including warehouse dialogs mounted outside main. */
+:where(main:not(:has(.cc-layout)),dialog) .btn:where(:not(.btn-primary,.btn-secondary,.btn-ghost,.btn-danger)){
+ background:var(--card-2);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)
+}
+:where(main:not(:has(.cc-layout)),dialog) .btn:where(:not(.btn-primary,.btn-danger)):is(:hover:not(:disabled),[aria-pressed=true]){
+ background:var(--blue-soft);color:var(--blue-2);box-shadow:inset 0 0 0 1px var(--blue)
+}
+:where(main:not(:has(.cc-layout)),dialog) .btn:focus-visible,.league-panel summary:focus-visible{
+ outline:2px solid var(--blue);outline-offset:3px
+}
+.duel-calc .btn[data-clear]{color:var(--red);background:var(--red-soft)}
+.duel-calc .btn[data-clear]:hover{box-shadow:inset 0 0 0 1px var(--red)}
+#cycle-select{max-width:100%;min-width:0!important}
+.league-heading{min-width:0}
+.league-heading select{font-size:clamp(.8rem,2.8vw,1rem)}
+.league-results,.draw-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}
+.league-result,.league-panel,.draw-pair{border:1px solid var(--line);border-radius:12px;background:var(--card-2);overflow-wrap:anywhere}
+.league-result{padding:12px;text-align:left}
+.league-result>div{margin:5px 0}
+.league-result small:last-child,.draw-team small{color:var(--muted)}
+.league-result.win,.draw-team.win{background:var(--green-soft);color:var(--green);border-color:var(--green)}
+.league-result.loss,.draw-team.loss{background:var(--red-soft);color:var(--red);border-color:var(--red)}
+.league-panel{margin:10px 0;padding:0 14px;text-align:left}
+.league-panel summary{cursor:pointer;font-weight:750;padding:13px 0;color:var(--blue-2)}
+.league-panel[open]{border-color:var(--blue);padding-bottom:10px}
+.league-panel th{position:sticky;top:0;background:var(--card)}
+.league-panel th:last-child{text-align:right}
+.draw-grid h3{margin:0 0 10px;font-size:.93rem;color:var(--blue-2)}
+.draw-pair{overflow:hidden;margin-bottom:9px;background:var(--card)}
+.draw-team{display:flex;align-items:center;gap:6px;padding:8px 10px;font-variant-numeric:tabular-nums}
+.draw-team+.draw-team{border-top:1px solid var(--line)}
+.draw-team small{margin-left:auto;white-space:nowrap}
+@media(max-width:980px){.league-results,.draw-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){
+ .draw-grid{grid-template-columns:1fr}
+ .league-panel{padding-inline:10px}
+ .league-panel :is(th,td){padding:8px 4px;font-size:.8rem}
+ .league-result{padding:9px;font-size:.87rem}
+ .league-result strong{display:block}
+ #cycle-select{font-size:.87rem}
+}

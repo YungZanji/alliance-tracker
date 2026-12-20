@@ -110,7 +110,7 @@ appText = appText.replace("const allowed = ['home',", "const allowed = ['duel-le
 appText = appText.replace("if (route === 'duel') return renderDuelPage();", "if (route === 'duel-league') return renderDuelLeague(document.getElementById('main'));\n  if (route === 'duel') return renderDuelPage();");
 appText = appText.replace('Alliance Duel today, with State Ruler, Glory War and the combined seasonal participation leaderboard built into the same identity system.', 'Alliance Duel scores, the Duel League opponent path, and the Canyon Clash battle plan in one place.');
 appText = appText.replace("Track Alliance Duel performance now, add State Ruler and Glory War as their game responses are confirmed, and keep a stable player identity through every name change.", "Track Alliance Duel scores, explore the Duel League opponent path, and prepare for Canyon Clash.");
-appText = appText.replace(/(\$\{featureCard\('duel',.*\)\})/, "$1\n        ${featureCard('power', 'growthLine', 'Power Rankings', 'Player growth', 'Compare your stats across scans.', 'Power', 'amber')}\n        ${featureCard('duel-league', 'leagueBracket', 'Duel League', 'Road to the Final', 'See the alliances on our path to the final.', 'League', 'amber')}\n        ${featureCard('canyon', 'canyonMap', 'Canyon Clash', 'Battle plan', 'Team positions and rotations for every phase.', 'Plan', 'amber')}");
+appText = appText.replace(/(\$\{featureCard\('duel',.*\)\})/, "$1\n        ${featureCard('power', 'growthLine', 'Power Rankings', 'Player growth', 'Compare your stats across scans.', 'Power', 'amber')}\n        ${featureCard('duel-league', 'leagueBracket', 'Duel League', 'Bracket & history', 'Explore matchups and past league results.', 'League', 'amber')}\n        ${featureCard('canyon', 'canyonMap', 'Canyon Clash', 'Battle plan', 'Team positions and rotations for every phase.', 'Plan', 'amber')}");
 appText = "import { renderLifetimeLeaderboard, compactScoreUpdate } from './lifetime-leaderboard.js?v=3';\n" + appText;
 appText = appText.replace("if (route === 'leaderboards') return renderParticipation();", "if (route === 'leaderboards') return renderLifetimeLeaderboard(document.getElementById('main'));");
 appText = appText.replace("state.participation = await api('/api/participation')", "state.participation = await api('/api/duel/lifetime-contribution')");
@@ -147,17 +147,20 @@ const duelHeader=`async function renderDuelPage() {
     const dashboard = await ensureDashboard();`;
 const duelLoad='async function loadDuel() {';
 if (!appText.includes(duelHeader)||!appText.includes(duelLoad)) throw Error('Duel page changed');
-appText=appText.replace(duelHeader,`async function renderDuelPage() {
+appText=appText.replace("metric('Current duel',", "metric('Latest scored league',").replace(duelHeader,`async function renderDuelPage() {
   try {
-    const [league,dashboard]=await Promise.all([api('/api/duel/league').catch(()=>null),ensureDashboard()]);
+    const [league,dashboard,{leagueDates}]=await Promise.all([api('/api/duel/league').catch(()=>null),ensureDashboard(),import('./duel-league.js')]);
     if(location.hash!=='#duel')return;`)
  .replace("document.getElementById('cycle-select').addEventListener",`const cycles=document.getElementById('cycle-select');
     if (!cycles?.isConnected) return;
+    cycles.setAttribute('aria-label','Duel League');
+    for(const option of cycles.options) option.textContent=leagueDates(option.value);
+    document.getElementById('week-select').setAttribute('aria-label','Week');
     const opening=league?.matches?.find(m=>m.cycle_week===1);
     if (league?.openingAvailable && opening && league.cycleId>(dashboard.cycles?.[0]?.id||'')) {
       cycles.dataset.opening=league.cycleId;
       cycles.dataset.opponent=opening.opponent_abbr+' · State '+opening.opponent_state;
-      cycles.prepend(new Option(league.cycleId+' · Week 1',league.cycleId));
+      cycles.prepend(new Option(leagueDates(league.cycleId),league.cycleId));
       cycles.value=league.cycleId;
       state.selectedCycle=league.cycleId;
       state.selectedWeek=1;
@@ -175,7 +178,7 @@ appText=appText.replace(duelHeader,`async function renderDuelPage() {
     if (pending) {
       state.selectedWeek=1;
       weekPicker.value='1';
-      document.getElementById('duel-content').innerHTML='<section class="card"><div class="eyebrow">WEEK 1 · UPCOMING</div><h2>36C vs '+esc(picker.dataset.opponent)+'</h2><p>Waiting for the first scores. Select the previous league to see its final results.</p><a class="btn" href="#duel-league">Road to the Final</a></section>';
+      document.getElementById('duel-content').innerHTML='<section class="card"><div class="eyebrow">UPCOMING MATCHUP</div><h2>36C vs '+esc(picker.dataset.opponent)+'</h2><p>Waiting for the first scores. Select the previous league to see its final results.</p></section>';
       return;
     }
   }`);
@@ -211,7 +214,7 @@ let html = fs.readFileSync(htmlPath, 'utf8')
     '<link rel="icon" href="/brand/alliance-36c-favicon.svg" type="image/svg+xml" sizes="any">',
     '<link rel="apple-touch-icon" href="/brand/alliance-36c-favicon-180.png" sizes="180x180">'
   ].join('\n  '))
-  .replace('</head>', '<link rel="stylesheet" href="/brand/theme.css?v=12">\n</head>');
+  .replace('</head>', '<link rel="stylesheet" href="/brand/theme.css?v=13">\n</head>');
 fs.writeFileSync(htmlPath, html);
 
 fs.cpSync(path.join(root, 'deployments/36c/migrations'), path.join(out, 'migrations'), { recursive: true });
