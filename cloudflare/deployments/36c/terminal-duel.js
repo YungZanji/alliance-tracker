@@ -77,3 +77,63 @@ export function filterResetRanks(snapshots) {
  const hasWeekly=snapshots.some(s=>s.context?.rankTypeLabel==='weekly_own_alliance'&&s.rows?.some(r=>Number(r.score)>0));
  return hasWeekly?snapshots.filter(s=>!(['current_day_combined','completed_days'].includes(s.context?.rankTypeLabel)&&s.rows?.length&&s.rows.every(r=>Number(r.score)===0))):snapshots;
 }
+
+// At the league boundary the week clock still points at the final. Never
+// feed the new draw or mixed opponent scores to the previous week's ingest.
+export async function syncOpening(snapshots,env,own) {
+ const get=dataset=>snapshots.find(s=>s.dataset===dataset);
+ const season=get('alliance_duel_season')?.rows?.[0];
+ const group=get('alliance_duel_group');
+ const current=season?.duelInfo, last=season?.lastDuelInfo;
+ const results=get('alliance_duel_results');
+ const start=Number(results?.context?.weekStartTime);
+ const captured=group?.captured_at ?? group?.capturedAt;
+ const day=86400000;
+ const opening=start+6*day;
+ const at=Date.parse(captured);
+ if(!Number.isFinite(at) || !Number.isSafeInteger(start))return null;
+ if(at<opening)return null;
+ const cycle=new Date(opening).toISOString().slice(0,10);
+ if((Date.parse(cycle)-Date.parse('2026-08-02'))%(28*day)!==0) return null;
+ const reject=()=>Response.json({ok:false,error:'League transition could not be verified. Keep this ZIP and pull again after reset.'},{status:422});
+ // Just after the Saturday finish the game can still show the closed
+ // group in both slots, with valid final results that need normal ingest.
+ if(current?.group && current.group===last?.group && /^[01](;[01]){3}$/.test(current.roundResult))return null;
+ // A lagging results clock after scoring starts must not write into Week 4.
+ if(at>=opening+day)return reject();
+ const teams=group?.rows;
+ if(!current?.group || !last?.group || last.group===current.group || current.roundResult ||
+    !/^[01](;[01]){3}$/.test(last.roundResult) || !Array.isArray(teams) || teams.length!==16 ||
+    !teams.every(t=>t.group===current.group && !t.roundResult && t.allianceId && t.allianceAbbr &&
+      Number.isInteger(t.position) && t.position>=1 && t.position<=16) ||
+    new Set(teams.map(t=>t.position)).size!==16 || new Set(teams.map(t=>t.allianceId)).size!==16) return reject();
+ const primary=teams.find(t=>t.allianceId===own && t.allianceAbbr==='36C' && Number(t.serverId)===261);
+ if(!primary || primary.position!==current.position) return reject();
+ const opponent=teams.find(t=>t.position===((primary.position-1)^1)+1);
+ const daily=snapshots.find(s=>s.context?.rankTypeLabel==='current_day_combined')?.rows;
+ if(!daily?.length || !daily.some(r=>r.allianceId===own) || !daily.some(r=>r.allianceId===opponent.allianceId) ||
+    daily.some(r=>![own,opponent.allianceId].includes(r.allianceId) || r.score!==0)) return reject();
+ const db=env.DB;
+ const hash=group.source_hash ?? group.sourceHash;
+ if(!hash)return reject();
+ const {results:existing}=await db.prepare('SELECT duel_group,alliance_id,league_position FROM duel_group_members WHERE cycle_id=? AND cycle_week=1').bind(cycle).all();
+ if(existing.some(r=>r.duel_group!==current.group || !teams.some(t=>t.allianceId===r.alliance_id && t.position===r.league_position)))return reject();
+ const insert=teams.map(t=>db.prepare(`
+    INSERT INTO duel_group_members(cycle_id,cycle_week,week_id,week_start_time,duel_group,
+      alliance_id,alliance_abbr,alliance_name,server_id,league_position,rank_type,round_result,captured_at,source_hash)
+    VALUES(?,1,?,?,?,?,?,?,?,?,?,'',?,?)
+    ON CONFLICT(cycle_id,cycle_week,alliance_id) DO NOTHING`)
+    .bind(cycle,cycle,opening+day,current.group,t.allianceId,t.allianceAbbr,t.allianceName||'',
+      t.serverId,t.position,t.rankType??null,captured,hash));
+ insert.push(db.prepare(`INSERT INTO duel_matchups(cycle_id,cycle_week,week_id,week_start_time,duel_group,
+   primary_alliance_id,primary_alliance_abbr,primary_alliance_name,primary_state,
+   opponent_alliance_id,opponent_abbr,opponent_name,opponent_state,captured_at,source_hash)
+   VALUES(?,1,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(cycle_id,cycle_week) DO NOTHING`)
+   .bind(cycle,cycle,opening+day,current.group,own,'36C',primary.allianceName||'',261,
+     opponent.allianceId,opponent.allianceAbbr,opponent.allianceName||'',opponent.serverId,captured,hash));
+ await db.batch(insert);
+ const ids=[group.id].filter(Number.isSafeInteger);
+ return Response.json({ok:true,openingOnly:true,cycleId:cycle,cycleWeek:1,accepted:1,acceptedSnapshotIds:ids,
+   fidelitySync:{ok:true,groupMembers:16,matchupCaptured:true},rankSync:{ok:true,skipped:true,rows:0},
+   matchup:{duelGroup:current.group,primary:{abbr:'36C'},opponent:{abbr:opponent.allianceAbbr,name:opponent.allianceName,serverId:opponent.serverId}}});
+}

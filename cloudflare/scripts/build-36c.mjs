@@ -57,6 +57,9 @@ for (const dir of ['src', 'public']) {
         .replace('error.textContent = err.message;', "error.textContent = ownerSignIn ? 'Sign-in failed. Check your entry and try again.' : err.message;")
         .replace("    button.disabled = false;\n    button.textContent = 'Open Alliance Tracker';", "    if (ownerSignIn && uidInput) uidInput.value = '';\n    button.disabled = false;\n    button.textContent = 'Open Alliance Tracker';");
     }
+    if (file === 'app-v075.js') {
+      text=text.replace('if (!cycle || !week) return;', 'if (!cycle || !week) return; if (cycle.dataset.opening) { duelEntryPending=false; markDuelResolving(false); return; }');
+    }
     if (file === 'app-v062.js') {
       const legacyColoring = '      if (!cell) return;';
       if (!text.includes(legacyColoring)) throw new Error('Legacy Duel score colors changed');
@@ -138,6 +141,44 @@ const olderDuelEnhancerPath = path.join(out, 'public/app-v064.js');
 const olderDuelEnhancer = fs.readFileSync(olderDuelEnhancerPath, 'utf8');
 // The current enhancer owns both member-facing context lookups in 36C.
 fs.writeFileSync(olderDuelEnhancerPath, olderDuelEnhancer.replace(/^\s+enhance(?:HomeOpponent|DuelContext)\(\),$/gm, ''));
+// A Sunday draw can exist before the dashboard has any player scores for it.
+const duelHeader=`async function renderDuelPage() {
+  try {
+    const dashboard = await ensureDashboard();`;
+const duelLoad='async function loadDuel() {';
+if (!appText.includes(duelHeader)||!appText.includes(duelLoad)) throw Error('Duel page changed');
+appText=appText.replace(duelHeader,`async function renderDuelPage() {
+  try {
+    const [league,dashboard]=await Promise.all([api('/api/duel/league').catch(()=>null),ensureDashboard()]);
+    if(location.hash!=='#duel')return;`)
+ .replace("document.getElementById('cycle-select').addEventListener",`const cycles=document.getElementById('cycle-select');
+    if (!cycles?.isConnected) return;
+    const opening=league?.matches?.find(m=>m.cycle_week===1);
+    if (league?.openingAvailable && opening && league.cycleId>(dashboard.cycles?.[0]?.id||'')) {
+      cycles.dataset.opening=league.cycleId;
+      cycles.dataset.opponent=opening.opponent_abbr+' · State '+opening.opponent_state;
+      cycles.prepend(new Option(league.cycleId+' · Week 1',league.cycleId));
+      cycles.value=league.cycleId;
+      state.selectedCycle=league.cycleId;
+      state.selectedWeek=1;
+      document.getElementById('week-select').value='1';
+    }
+    document.getElementById('cycle-select').addEventListener`)
+ .replace(duelLoad,duelLoad+`
+  const picker=document.getElementById('cycle-select');
+  if (picker?.dataset.opening) {
+    const pending=state.selectedCycle===picker.dataset.opening;
+    const weekPicker=document.getElementById('week-select');
+    weekPicker.disabled=pending;
+    for(const option of weekPicker.options)option.textContent='Week '+option.value;
+    document.querySelector('#main .page-head h1').textContent='Alliance Duel';
+    if (pending) {
+      state.selectedWeek=1;
+      weekPicker.value='1';
+      document.getElementById('duel-content').innerHTML='<section class="card"><div class="eyebrow">WEEK 1 · UPCOMING</div><h2>36C vs '+esc(picker.dataset.opponent)+'</h2><p>Waiting for the first scores. Select the previous league to see its final results.</p><a class="btn" href="#duel-league">Road to the Final</a></section>';
+      return;
+    }
+  }`);
 fs.writeFileSync(appPath,appText);
 fs.copyFileSync(path.join(root,'deployments/36c/lifetime-contribution.js'),path.join(out,'lifetime-contribution.js'));
 fs.copyFileSync(path.join(root,'deployments/36c/lifetime-leaderboard.js'),path.join(out,'public/lifetime-leaderboard.js'));

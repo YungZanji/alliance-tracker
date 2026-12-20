@@ -40,7 +40,7 @@ class App(DirectFullSyncApp):
             "PULL + SYNC DUEL is a validated full-fidelity operation:\n"
             "  1. Pull current Duel data directly from Last Z and save it locally.\n"
             "  2. Validate current day, weekly combined, My Alliance weekly, completed days when available, official results, season, and Duel group context.\n"
-            "  3. Upload only that validated session to https://wdz.state305.cc.\n"
+            "  3. Upload only that validated session to the configured Cloud Sync endpoint.\n"
             "  4. Require cloud confirmation that opponent/group context and exact overall + alliance rank positions were preserved.\n\n"
             "PULL ONLY performs the complete local collection without uploading. Re-running during the week is safe: "
             "identical snapshots are deduplicated and newer score/rank captures update the current week."
@@ -167,7 +167,7 @@ class App(DirectFullSyncApp):
         primary = matchup.get("primary") if isinstance(matchup.get("primary"), dict) else {}
         opponent = matchup.get("opponent") if isinstance(matchup.get("opponent"), dict) else {}
 
-        primary_abbr = str(primary.get("abbr") or "WDZ")
+        primary_abbr = str(primary.get("abbr") or "36C")
         opponent_abbr = str(opponent.get("abbr") or "—")
         opponent_name = str(opponent.get("name") or "")
         opponent_state = opponent.get("serverId")
@@ -175,6 +175,15 @@ class App(DirectFullSyncApp):
         opponent_text = " · ".join(value for value in (opponent_abbr, opponent_name, state_text) if value)
         duel_group = str(matchup.get("duelGroup") or "—")
 
+        if result.get("openingOnly"):
+            self._append_direct_summary([
+                "New league opening verified",
+                f"Week 1 · {cycle_id} · {primary_abbr} vs {opponent_text}",
+                f"Group {duel_group} · 16 alliances",
+                "Previous scores preserved. Reset rankings were skipped. Pull again after scoring begins.",
+            ])
+            self._set_direct_status("Opening bracket saved. Scores pending.", Colors.SUCCESS)
+            return
         self._append_direct_summary([
             "Cloud sync: COMPLETE + VERIFIED",
             f"Session: {session_id}",

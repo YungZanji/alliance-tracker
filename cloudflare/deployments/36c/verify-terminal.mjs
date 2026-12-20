@@ -61,3 +61,32 @@ assert.equal(filterResetRanks(mixed).length,2);assert.equal(mixed.length,4);
 assert.equal(filterResetRanks(mixed.slice(2)).length,2);
 assert.equal(filterResetRanks([...mixed.slice(0,2),{context:{rankTypeLabel:'current_day_combined'},rows:[{score:1}]}]).length,3);
 console.log('Verified Sunday reset filtering preserves league updates and positive score snapshots.');
+
+ // Sunday can carry a new draw while the results clock still refers to Week 4.
+const {syncOpening}=await import('./terminal-duel.js');
+const ownId='0beb659cf5274a96952d91401ae41698';
+const field=Array.from({length:16},(_,i)=>({allianceId:i===15?ownId:'team'+i,
+  allianceAbbr:i===15?'36C':'team'+i,serverId:261,group:'new',position:i+1,roundResult:''}));
+const draw=[
+ {dataset:'alliance_duel_season',rows:[{duelInfo:{group:'new',position:16,roundResult:''},lastDuelInfo:{group:'old',roundResult:'1;1;1;1'}}]},
+ {dataset:'alliance_duel_group',captured_at:'2026-12-20T17:48:36Z',source_hash:'opening',rows:field,id:12},
+ {dataset:'alliance_duel_results',context:{weekStartTime:1797213600000}},
+ {dataset:'alliance_duel_rankings',context:{rankTypeLabel:'current_day_combined'},rows:field.slice(14).map(t=>({...t,score:0}))}
+];
+const local={DB:{...env.DB,batch:statements=>statements.map(s=>s.run())}};
+const final=structuredClone(draw);
+final[0].rows[0].duelInfo=final[0].rows[0].lastDuelInfo;
+assert.equal(await syncOpening(final,local,ownId),null);
+for(const change of [s=>s[1].captured_at='2026-12-21T02:01:00Z',s=>s[1].rows.pop(),s=>s[1].rows[0].position=2,s=>s[3].rows[0].allianceId='wrong']){
+ const bad=structuredClone(draw);change(bad);
+ assert.equal((await syncOpening(bad,local,ownId)).status,422);
+}
+for(let repeat=0;repeat<2;repeat++){
+ const result=await (await syncOpening(draw,local,ownId)).json();
+ assert.equal(result.cycleId,'2026-12-20');
+ assert.equal(result.matchup.opponent.abbr,'team14');
+ assert.equal(result.rankSync.skipped,true);
+}
+assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM duel_group_members WHERE cycle_id='2026-12-20' AND cycle_week=1").get().n,16);
+assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM duel_weekly WHERE cycle_id='2026-12-20'").get().n,0);
+console.log('Verified Sunday opening, replay, prior final and conflicting draw rejection.');

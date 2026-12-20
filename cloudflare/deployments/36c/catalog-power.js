@@ -51,8 +51,9 @@ export async function collectLeaguePower(teams, token, getFetch=fetch) {
   if(JSON.stringify(after.snapshot)!==fingerprint)throw new Error('Active catalog scan changed during collection. Retry.');
   return {scanId,scannedAt:current.snapshot.completedAt||null,alliances};
 }
-export async function readLeague(env) {
-  const latest=await env.DB.prepare('SELECT cycle_id,duel_group,cycle_week,captured_at FROM duel_group_members ORDER BY captured_at DESC LIMIT 1').first();
+export async function readLeague(env,cycle=null) {
+  const latest=await env.DB.prepare(`SELECT cycle_id,duel_group,cycle_week,captured_at FROM duel_group_members
+    WHERE (? IS NULL OR cycle_id=?) ORDER BY cycle_id DESC,cycle_week DESC,captured_at DESC LIMIT 1`).bind(cycle,cycle).first();
   if(!latest)return {ok:true,teams:[],openingAvailable:false};
   const data=await env.DB.prepare('SELECT * FROM duel_group_members WHERE cycle_id=? AND duel_group=? AND cycle_week=1 ORDER BY league_position').bind(latest.cycle_id,latest.duel_group).all();
   const teams=data.results||[];
@@ -65,7 +66,26 @@ export async function handleLeague(request,env,ctx,portal) {
   if(!auth.ok)return auth;
   const session=await auth.json();
   if(!session.user||session.user.isGuest)return reply({ok:false,error:'Member sign-in required.'},403);
-  try{return reply(await readLeague(env));}catch{return reply({ok:false,error:'League capture could not be loaded.'},502);}
+  try{
+    const cycle=new URL(request.url).searchParams.get('cycle');
+    const league=await readLeague(env,cycle);
+    if(cycle && !league.cycleId)return reply({ok:false,error:'League not found.'},404);
+    const {results:cycles}=await env.DB.prepare(`SELECT DISTINCT cycle_id FROM duel_group_members ORDER BY cycle_id DESC`).all();
+    const {results:matches}=await env.DB.prepare(`SELECT cycle_week,opponent_abbr,opponent_name,opponent_state
+      FROM duel_matchups WHERE cycle_id=? AND duel_group=? ORDER BY cycle_week`).bind(league.cycleId||'',league.group||'').all();
+    // Read one complete ranking capture. A departed member can have an
+    // older row in the same week, and weekly sums may miss earlier pulls.
+    const complete=league.currentWeek===4 && league.latestTeams.some(t=>
+      t.alliance_abbr==='36C' && /^[01](;[01]){3}$/.test(t.round_result));
+    const standings=complete ? (await env.DB.prepare(`
+      SELECT position,name_at_capture AS name,score FROM duel_league_total
+      WHERE cycle_id=? AND cycle_week=4 AND alliance_abbr='36C'
+        AND captured_at>=? AND captured_at=(SELECT MAX(captured_at) FROM duel_league_total
+          WHERE cycle_id=? AND cycle_week=4 AND alliance_abbr='36C')
+      ORDER BY position`).bind(league.cycleId,new Date(Date.parse(league.capturedAt)-300000).toISOString(),league.cycleId).all()).results : [];
+    return reply({...league,cycles:cycles.map(r=>r.cycle_id),matches,standings});
+
+  }catch{return reply({ok:false,error:'League capture could not be loaded.'},502);}
 }
 export async function handleLeaguePower(request,env,ctx,portal){
   const authURL=new URL('/api/auth/me',request.url);

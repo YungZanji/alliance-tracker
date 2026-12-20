@@ -12,7 +12,7 @@ for(let i=0;i<16;i++){
  assert(!opponents.some(t=>t.alliance_id===owner));
 }
 let field=teams;
-const env={DB:{prepare(sql){return {first:async()=>({cycle_id:'c',duel_group:'g',cycle_week:2}),bind(){assert(sql.includes('cycle_week='));return {all:async()=>({results:field})};}};}}};
+const env={DB:{prepare(sql){return {first:async()=>({cycle_id:'c',duel_group:'g',cycle_week:2}),bind(){return {first:this.first,all:async()=>({results:field})};}};}}};
 assert.equal((await readLeague(env)).openingAvailable,true);
 field=teams.slice(1);assert.equal((await readLeague(env)).openingAvailable,false);
 const denied=await handleLeague(new Request('https://example.test/api/duel/league'),env,{}, {fetch:async()=>Response.json({user:{isGuest:true}})});
@@ -44,3 +44,7 @@ assert.equal(cardState(progressField.find(t=>t.alliance_abbr==='SDT1'),2,[1],lit
 assert.equal(cardState(progressField.find(t=>t.alliance_abbr==='NDSY'),3,[1],lit.alliance_id).kind,'contender');
 assert.notEqual(cardState(progressField.find(t=>t.alliance_abbr==='WDZ'),3,[1],lit.alliance_id).kind,'defeated');
 console.log('Verified distinct current opponent, defeated-by-36C, other exits and potential contenders.');
+
+const finals=leagueMarkup({teams:progressField,latestTeams:progressField,standings:[{name:'<member>',position:37,score:601585255}]});
+assert(finals.includes('601,585,255') && finals.includes('>37</td>') && finals.includes('&lt;member&gt;'));
+assert(!markup.includes('Final in-game standings'));

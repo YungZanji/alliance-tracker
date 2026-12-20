@@ -183,28 +183,28 @@ def test_explorer_tracks_bounded_request_counts() -> None:
     assert expected["al.battle.rank.info"] == 15
 
 
-def test_rank_summary_counts_wdz_rows() -> None:
+def test_rank_summary_counts_36c_rows() -> None:
     decoded = {
         "type": 1,
         "rankInfo": [
-            {"uid": "1", "name": "A", "abbr": "WDZ", "score": 10},
+            {"uid": "1", "name": "A", "abbr": "36C", "score": 10},
             {"uid": "2", "name": "B", "abbr": "ARE", "score": 20},
-            {"uid": "3", "name": "C", "abbr": "WDZ", "score": 30},
+            {"uid": "3", "name": "C", "abbr": "36C", "score": 30},
         ],
     }
-    assert summarize_response("al.battle.rank.info", decoded) == "ranking type 1: 3 player row(s), 2 WDZ row(s)"
+    assert summarize_response("al.battle.rank.info", decoded) == "ranking type 1: 3 player row(s), 2 36C row(s)"
 
 
 def test_rank_summary_flattens_completed_day_groups() -> None:
     decoded = {
         "type": 3,
         "rankInfo": [[
-            {"uid": "1", "name": "A", "abbr": "WDZ", "score": 10},
+            {"uid": "1", "name": "A", "abbr": "36C", "score": 10},
             {"uid": "2", "name": "B", "abbr": "UF3R", "score": 20},
         ]],
     }
     assert summarize_response("al.battle.rank.info", decoded) == (
-        "ranking type 3: 2 player row(s), 1 WDZ row(s), 1 day group(s)"
+        "ranking type 3: 2 player row(s), 1 36C row(s), 1 day group(s)"
     )
 
 

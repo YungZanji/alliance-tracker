@@ -121,11 +121,12 @@ def summarize_response(command: str, decoded: Any) -> str:
         if source is None:
             source = _find_key(decoded, "rankInfos")
         rows = _flatten_player_rows(source)
-        wdz = sum(1 for row in rows if str(row.get("abbr") or "").upper() == "WDZ")
+        own = sum(1 for row in rows if str(row.get("abbr") or row.get("allianceAbbr") or "").strip().upper() == "36C"
+                  and str(row.get("serverId") or "261") == "261")
         rank_type = _find_key(decoded, "type")
         day_groups = len(source) if isinstance(source, list) and source and isinstance(source[0], list) else 0
         extra = f", {day_groups} day group(s)" if day_groups else ""
-        return f"ranking type {rank_type}: {len(rows)} player row(s), {wdz} WDZ row(s){extra}"
+        return f"ranking type {rank_type}: {len(rows)} player row(s), {own} 36C row(s){extra}"
 
     if command == "get.alliance.duel.season.info":
         current = _find_key(decoded, "duelInfo")
