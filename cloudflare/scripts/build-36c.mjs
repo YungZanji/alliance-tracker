@@ -442,6 +442,17 @@ async function openFeature(load) {
     .replace('<link rel="stylesheet" href="/duel-calculator.css">\n', ''));
 }
 
+// The main element survives navigation. Bind each restore request to its own Admin tab.
+const historyFile=path.join(out,'public/data-history-v112.js');
+const historyScript=fs.readFileSync(historyFile,'utf8')
+  .replace("const main = document.getElementById('main');", "const main = document.getElementById('local-admin-panel-history');")
+  .replace("main?.querySelector('.page-head h1')", "main?.closest('#main')?.querySelector('.page-head h1')")
+  .replace("if (main !== document.getElementById('main')) return;", "if (!main.isConnected) return;")
+  .replace('busy = false;\n  }', 'busy = false;\n    if (!main.isConnected) schedule();\n  }');
+if (!historyScript.includes('local-admin-panel-history') || !historyScript.includes('if (!main.isConnected) return;')) throw Error('Restore mount changed');
+fs.writeFileSync(historyFile,historyScript);
+fs.writeFileSync(htmlPath,fs.readFileSync(htmlPath,'utf8').replace('data-history-v112.js?v=112','data-history-v112.js?v=113'));
+
 // Route Polls through the same page registry as other leadership tools.
 fs.copyFileSync(path.join(root,'deployments/36c/page-access.mjs'),path.join(out,'page-access.mjs'));
 fs.copyFileSync(path.join(root,'deployments/36c/page-access.js'),path.join(out,'public/page-access.js'));
