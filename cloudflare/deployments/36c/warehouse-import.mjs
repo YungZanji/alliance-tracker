@@ -9,7 +9,10 @@ const usesPackSize = key => key==='fuel' || key.endsWith('-minutes');
 
 export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onProgress=()=>{},onSelectionChange=()=>{}) {
   host.innerHTML = '<details class="panel duel-calc-import warehouse-import" open><summary>Import warehouse screenshots</summary>' +
-    '<p class="muted">Add up to 10 screenshots. Keep each item fully visible in at least one. Scanning stays on this device. Submitting a scan shares compressed screenshots with members who have Warehouses access. Only the latest submission is kept.</p>' +
+    '<div class="scan-guide"><p>Add up to 10 screenshots. Keep each item fully visible in at least one shot.</p>' +
+    '<ul><li><strong>Items &amp; Hero</strong> All pages, including fragments</li>' +
+    '<li><strong>Equipment</strong> Top of page only</li><li><strong>Speed Up</strong> Entire page</li></ul></div>' +
+    '<p class="muted">Review the scan, confirm flagged items, then submit your warehouse.</p>' +
     '<div class="warehouse-scan-actions"><label class="warehouse-file-picker">Screenshot files <input class="input" type="file" multiple accept="image/png,image/jpeg,image/webp"></label>' +
     '<button type="button" class="btn btn-primary" data-scan>Scan screenshots</button></div>' +
     '<progress class="warehouse-progress" max="100" aria-label="Screenshot scan progress" hidden></progress><p role="status"></p>' +
@@ -263,11 +266,13 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
       progress.hidden=true;
       thumbnails.hidden=true;
       actions.hidden=true;
+      host.querySelector('.scan-guide').hidden=true;
       const change=document.createElement('button');
       change.className='btn';
       change.textContent='Change screenshots';
       change.onclick=()=>{
         actions.hidden=thumbnails.hidden=false;
+        host.querySelector('.scan-guide').hidden=false;
         change.remove();
         choose(photos);
       };

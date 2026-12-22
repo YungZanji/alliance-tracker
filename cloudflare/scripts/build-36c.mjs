@@ -255,6 +255,13 @@ duelTargetApp = duelTargetApp
   .replace(/^ *refreshThemeIcon\(\);\n/gm, '')
   .replace(/function applyTheme\(theme\) \{[\s\S]*?(?=function showToast)/, '');
 
+duelTargetApp = duelTargetApp
+  .replace('Sum of currently captured daily player rows', 'Total of available daily player scores')
+  .replace('Last captured', 'Last updated')
+  .replace('No capture', 'No update yet')
+  .replace('Captured player total', 'Player score total')
+  .replace('Not captured yet', 'Scores pending');
+
 for (const [before, after] of [
   ["mountAdminSections(document.getElementById('main'));", "mountAdminSections(document.getElementById('main'));\n    void mountDuelTargets(document.getElementById('main'), api);"],
   ["const allowed = [", "const allowed = [...Object.keys(pageLabels), "],

@@ -454,7 +454,7 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
       action=()=>compare.click();
     } else if (dirty) {
       step=2;
-      instruction=submit.disabled ? 'Enter counts to submit your warehouse.' : attachments.length ? 'Submit counts and '+attachments.length+' screenshots to authorized warehouse viewers.' : 'Counts only. Submitting removes prior screenshots. Rescan to attach images.';
+      instruction=submit.disabled ? 'Enter counts to submit your warehouse.' : attachments.length ? 'Submit counts and '+attachments.length+' screenshots to your leaders.' : 'Counts only. Submitting removes prior screenshots. Rescan to attach images.';
       label=replacing ? 'Replace latest submission' : 'Submit to leaders';
       if (!submit.disabled) action=()=>{
         warehouse.open=true;

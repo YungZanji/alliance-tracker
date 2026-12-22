@@ -301,3 +301,12 @@
 .stock-lightbox img.large{height:auto;width:max(100%,900px);max-width:none;cursor:zoom-out}
 .stock-lightbox :is(header,footer){display:flex;justify-content:space-between;align-items:center;gap:4px;padding:6px 0;overflow-wrap:anywhere}
 .stock-lightbox .btn{padding-inline:8px;min-height:44px}
+
+.scan-guide ul{display:flex;flex-wrap:wrap;gap:8px 20px;list-style:none;margin:0;padding:0}
+.scan-guide li{display:flex;align-items:baseline;gap:8px;font-size:.9rem}
+.scan-guide strong{background:var(--blue-soft);color:var(--blue-2);padding:4px 9px;border-radius:9px;font-size:.82rem;white-space:nowrap}
+@media(max-width:680px){
+  .scan-guide ul{display:grid;gap:5px}
+  .scan-guide li{display:grid;grid-template-columns:7rem 1fr}
+  .scan-guide strong{text-align:center}
+}
