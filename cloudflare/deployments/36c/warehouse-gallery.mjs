@@ -1,9 +1,27 @@
+// File-backed blobs can temporarily become unreadable in WebKit. Retry
+// only transient file errors, one file at a time, and keep the copy in memory.
+export async function memoryCopy(file) {
+  for(let attempt=0;;attempt++){
+    try { return new Blob([await file.arrayBuffer()],{type:file.type}); }
+    catch(error){
+      if(attempt>=5 || !['NotFoundError','NotReadableError'].includes(error.name)) throw error;
+      await new Promise(resolve=>setTimeout(resolve,40*(attempt+1)));
+    }
+  }
+}
+
 async function compress(file){
   const image=new Image();
-  const url=URL.createObjectURL(file);
+  let url=URL.createObjectURL(file);
   try {
     image.src=url;
-    await image.decode();
+    try { await image.decode(); }
+    catch {
+      URL.revokeObjectURL(url);
+      url=URL.createObjectURL(await memoryCopy(file));
+      image.src=url;
+      await image.decode();
+    }
     const canvas=document.createElement('canvas');
     const scale=Math.min(1,960/image.naturalWidth,2200/image.naturalHeight);
     canvas.width=Math.round(image.naturalWidth*scale);

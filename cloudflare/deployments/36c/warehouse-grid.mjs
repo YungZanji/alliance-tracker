@@ -1,3 +1,4 @@
+import {memoryCopy} from './warehouse-gallery.mjs';
 import { parseWarehouseCount, startWarehouseReader } from './duel-calculator-ocr.mjs';
 
 const gridColor = [194,185,176];
@@ -402,6 +403,74 @@ function trimAboveBaseline(pixels,width,height) {
   }
 }
 
+// Majority masks from the verified 17 speedup tiles in the Dec 18 PC scan.
+// Each digit has 18 rows of 12 bits, least significant bit at the left.
+const digitMasks=[
+  [504,2046,2046,3999,3855,3855,3855,3855,3855,3855,3855,3855,3855,3855,3999,2046,2046,240],
+  [4064,4092,4095,4095,4064,4064,4064,4064,4064,4064,4064,4064,4064,4064,4064,4064,4064,4064],
+  [504,2044,2046,3998,3871,3855,3968,1920,1984,992,496,248,120,124,30,2047,2047,2047],
+  [504,2046,2046,3855,3855,3840,3840,2016,992,2016,3968,3840,3855,3855,3871,2046,2046,240],
+  [992,1008,1008,1008,1016,984,988,972,974,974,967,4095,4095,4095,960,960,960,960],
+  [2046,2047,2047,15,15,239,1023,2047,3983,3855,3840,3840,3840,3855,3855,2046,2046,240],
+  [504,2046,1982,3871,15,15,15,1023,2047,3999,3855,3855,3855,3855,3871,2046,2044,240],
+  [4095,4095,4032,4032,1984,1984,960,960,992,992,496,496,504,248,252,124,124,60],
+  [504,2046,1950,1950,1934,1950,1950,2046,508,2046,1950,3855,3855,3855,1935,2046,1022,240],
+  [504,2046,1950,1951,3855,3855,3855,3999,4094,4094,4088,3840,3840,3982,3998,2046,2046,240]
+];
+
+function templateDigits(crop) {
+  const {width,height}=crop;
+  const data=crop.getContext('2d').getImageData(0,0,width,height).data;
+  const ink=(x,y)=>data[4*(y*width+x)]===0;
+  const runs=[];
+  for(let x=0;x<width;x++){
+    let top=height,bottom=-1,n=0;
+    for(let y=0;y<height;y++) if(ink(x,y)){top=Math.min(y,top);bottom=y;n++;}
+    if(n<3) continue;
+    const last=runs.at(-1);
+    if(!last || x!==last.end) runs.push({x,end:x+1,top,bottom});
+    else {last.end++;last.top=Math.min(top,last.top);last.bottom=Math.max(bottom,last.bottom);}
+  }
+  let text='';
+  for(const {x,end,top,bottom} of runs){
+    const w=end-x,h=bottom-top+1;
+    if(top>50 && h<23 && w<18){text+=',';continue;}
+    if(x<=12 || h<33 || h>58 || w<10 || w>38 || bottom<59 || bottom>77) return;
+    const errors=digitMasks.map(()=>0);
+    for(let r=0;r<18;r++) for(let c=0;c<12;c++){
+      const bit=Number(ink(x+Math.floor((c+.5)*w/12),top+Math.floor((r+.5)*h/18)));
+      digitMasks.forEach((mask,i)=>errors[i]+=bit^((mask[r]>>c)&1));
+    }
+    const [best,next]=[...errors].sort((a,b)=>a-b);
+    if(best>36 || next-best<12) return;
+    text+=errors.indexOf(best);
+  }
+  if(/^[1-9]\d{0,2}(,\d{3})*$/.test(text)) return Number(text.replaceAll(',',''));
+}
+
+// Require the same complete number at two contrasts. Never fabricate a
+// correction from a template alone or reinterpret abbreviated quantities.
+function verifyDigits(image,tile,result,observed) {
+  if(!result.value || result.value.approximate || observed.some(v=>v.approximate && v.count>0)) return result;
+  const count=result.value.count;
+  if(result.agreed && count>=10000) return result;
+  const visual=templateDigits(textCrop(image,tile,false,180,false));
+  if(!visual || visual!==templateDigits(textCrop(image,tile,false,210,false))) return result;
+  if(visual===count){
+    if(!result.agreed && observed.filter(v=>v.count===count).length>=2) return {...result,agreed:true};
+    return result;
+  }
+  const a=String(count),b=String(visual);
+  const changed=[...a].findIndex((d,i)=>d!==b[i]);
+  const pair=a.length===b.length && a.slice(changed+1)===b.slice(changed+1) &&
+    ['38','68','17','59'].includes([a[changed],b[changed]].sort().join(''));
+  const clipped=b.length>a.length && b.endsWith(a);
+  if(!pair && !clipped) return result;
+  const votes=observed.filter(v=>v.count===visual);
+  if(votes.length>=2) return {value:votes[0],agreed:true};
+  return {...result,agreed:false};
+}
+
 // A 5 has a flat top, an open upper right and an open lower left.
 // A 9 has an enclosed upper loop. Check ink directly, independently of OCR.
 function leadingFive(crop) {
@@ -447,6 +516,20 @@ function leadingFive(crop) {
 }
 
 async function readLabel(worker,image,tile,topLabel,parse) {
+  if(topLabel) return readPasses(worker,image,tile,true,parse);
+  const observed=[];
+  const result=await readPasses(worker,image,tile,false,text=>{
+    const value=parse(text);
+    if(value) observed.push(value);
+    return value;
+  });
+  const checked=verifyDigits(image,tile,result,observed);
+  checked.repeated=!!checked.value && !checked.value.approximate &&
+    observed.filter(v=>v.count===checked.value.count && !v.approximate).length>=2;
+  return checked;
+}
+
+async function readPasses(worker,image,tile,topLabel,parse) {
   const whitelist=topLabel ? '0123456789LVlvhHmdD' : '0123456789,.KkMmBb';
   const passes=[
     ['7',()=>textCrop(image,tile,topLabel,191,true)],
@@ -465,7 +548,7 @@ async function readLabel(worker,image,tile,topLabel,parse) {
   function recordCount(text,confidence) {
     if (topLabel || confidence<60) return;
     const alternate=/^\d{1,3}(?:\.\d{3})+$/.test(text);
-    const value=parse(alternate ? text.replaceAll('.',',') : text);
+    const value=parseTileCount(alternate ? text.replaceAll('.',',') : text);
     if (!value || value.approximate) return;
     const evidence=exactCounts.get(value.count) ?? {value,votes:0,exact:0};
     if (confidence>=70) evidence.votes++;
@@ -638,7 +721,11 @@ function duration(text) {
 async function readImage(file) {
   if (typeof createImageBitmap==='function') {
     try { return await createImageBitmap(file); }
-    catch (error) { if (typeof document==='undefined') throw error; }
+    catch {
+      // Some WebKit file-backed blobs fail to decode inside a worker.
+      try { return await createImageBitmap(await memoryCopy(file)); }
+      catch (error) { if (typeof document==='undefined') throw error; }
+    }
   }
   const url=URL.createObjectURL(file);
   try {
@@ -655,7 +742,7 @@ function tileFingerprint(image,tile,context) {
   return context.getImageData(0,0,20,20).data;
 }
 
-function sameTile(first,second,portrait=false) {
+function sameTile(first,second,portrait=false,confirmedCount=false) {
   let total=0, quantity=0;
   for (let pixel=0;pixel<400;pixel++) {
     const at=pixel*4;
@@ -664,7 +751,7 @@ function sameTile(first,second,portrait=false) {
     total+=difference;
     if (pixel>=280 && pixel%20>=7) quantity+=difference;
   }
-  return portrait ? total<=28000 && quantity<=7600 : total<=5400 && quantity<=160;
+  return portrait ? total<=28000 && (quantity<=7600 || (confirmedCount && total<=21000)) : total<=5400 && quantity<=160;
 }
 
 function encodePreview(preview) {
@@ -780,7 +867,7 @@ async function scan(files,onProgress,signal) {
           const visual=tileFingerprint(image,tile,fingerprint);
           const duplicate=priorImages.find(previous=>previous.reference===matchIdentity &&
             previous.column===tile.column && !usedDuplicates.has(previous) && sameTile(visual,previous.visual));
-          if (duplicate) {
+          if (duplicate && !(tab==='hero' && portraitFamily(keys[0],candidate.file) && heroPortrait(candidate.file))) {
             usedDuplicates.add(duplicate);
             duplicates++;
             continue;
@@ -824,8 +911,10 @@ async function scan(files,onProgress,signal) {
             previous.file===capture.file && previous.column===capture.column && !usedDuplicates.has(previous) &&
             previous.quantity && (!previous.quantity.agreed || !quantity.agreed ||
               previous.quantity.value.count===quantity.value.count) &&
-            (previous.quantity.agreed || quantity.agreed) &&
-            sameTile(capture.visual,previous.visual,true));
+            (previous.quantity.agreed || quantity.agreed || (quantity.value && previous.quantity.value?.count===quantity.value.count)) &&
+            // A downscaled count can shift slightly between images. Only relax
+            // that region if both readings agree and the portrait is a closer match.
+            sameTile(capture.visual,previous.visual,true,previous.quantity.agreed && quantity.agreed));
         }
         previewContext.drawImage(image,tile.x,tile.y,tile.size,tile.size,0,0,96,96);
         const review=[];
@@ -869,6 +958,16 @@ async function scan(files,onProgress,signal) {
           usedDuplicates.add(repeatedPortrait);
           duplicates++;
           capture.position=repeatedPortrait.position;
+          // Corroborate two independent captures of the very same portrait.
+          // Exact duplicate files are not independent evidence.
+          const kept=results[capture.position];
+          if (!quantity.agreed && !repeatedPortrait.quantity.agreed &&
+              quantity.repeated && repeatedPortrait.quantity.repeated &&
+              quantity.value.count===repeatedPortrait.quantity.value.count &&
+              !sameTile(capture.visual,repeatedPortrait.visual)) {
+            kept.review=kept.review.filter(reason=>reason!=='Confirm count');
+            kept.uncertain=kept.review.length>0;
+          }
           if (quantity.agreed && (!repeatedPortrait.quantity.agreed || review.length<results[capture.position].review.length)) results[capture.position]=result;
           continue;
         }
