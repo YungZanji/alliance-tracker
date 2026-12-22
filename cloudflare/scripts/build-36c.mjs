@@ -190,7 +190,9 @@ fs.copyFileSync(path.join(root,'deployments/36c/lifetime-contribution.js'),path.
 fs.copyFileSync(path.join(root,'deployments/36c/lifetime-leaderboard.js'),path.join(out,'public/lifetime-leaderboard.js'));
 
 const orderPath=path.join(out,'public/app-v080.js');
-fs.writeFileSync(orderPath,fs.readFileSync(orderPath,'utf8').replace("'Alliance Duel','State Ruler'","'Alliance Duel','Points Calculator · Beta','Power','Duel League','State Ruler'"));
+const navSource=fs.readFileSync(orderPath,'utf8');
+if (!navSource.includes("'Guide','Polls'")) throw new Error('36C navigation order changed');
+fs.writeFileSync(orderPath,navSource.replace("'Guide','Polls'", "'Guide','Duel Accountability','Polls'").replace("'Alliance Duel','State Ruler'","'Alliance Duel','Points Calculator · Beta','Power','Duel League','State Ruler'"));
 const guidePath=path.join(out,'public/app-v072.js');
 let guide=fs.readFileSync(guidePath,'utf8');
 // Prevent the retained guide extension from mounting navigation or a direct route.

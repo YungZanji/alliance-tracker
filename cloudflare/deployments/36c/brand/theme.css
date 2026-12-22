@@ -32,6 +32,16 @@ html[data-theme="dark"] .btn-primary{color:#151710}
  .login-crest{width:120px;height:120px}
 }
 
+/* Keep every enabled link visible when the header is wider than the mobile menu. */
+@media(min-width:761px){
+ .nav .nav-links{min-width:0;flex-wrap:wrap;overflow:visible;justify-content:center;row-gap:4px;padding-left:0}
+ .nav .nav-links .nav-link{padding-inline:8px}
+ .nav .brand,.nav .nav-actions{flex-shrink:0}
+}
+@media(max-width:760px){
+ .nav .nav-links{max-height:calc(100dvh - 144px - env(safe-area-inset-bottom))}
+}
+
 /* Mobile dropdown: cancel the desktop row width so equal edge insets determine its size. */
 @media(max-width:760px){
  .nav{flex-wrap:nowrap}
