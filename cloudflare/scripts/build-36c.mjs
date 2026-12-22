@@ -178,7 +178,10 @@ appText=appText.replace("metric('Current duel',", "metric('Latest scored league'
     if (pending) {
       state.selectedWeek=1;
       weekPicker.value='1';
-      document.getElementById('duel-content').innerHTML='<section class="card"><div class="eyebrow">UPCOMING MATCHUP</div><h2>36C vs '+esc(picker.dataset.opponent)+'</h2><p>Waiting for the first scores. Select the previous league to see its final results.</p></section>';
+      const plan=await api('/api/duel?cycle='+encodeURIComponent(picker.dataset.opening)+'&week=1').catch(()=>null);
+      if (!picker.isConnected || state.selectedCycle!==picker.dataset.opening) return;
+      const labels=!plan ? "Day targets unavailable." : (plan.dayTargets||[]).filter(r=>r.label).map(r=>'<span class="duel-result-badge save">D'+r.day+' '+esc(r.label)+'</span>').join(' ');
+      document.getElementById('duel-content').innerHTML='<section class="card"><div class="eyebrow">UPCOMING MATCHUP</div><h2>36C vs '+esc(picker.dataset.opponent)+'</h2>'+labels+'<p>Waiting for the first scores. Select the previous league to see its final results.</p></section>';
       return;
     }
   }`);
@@ -222,6 +225,7 @@ fs.copyFileSync(path.join(root, 'deployments/36c/entry.js'), path.join(out, 'ent
 fs.copyFileSync(path.join(root, 'deployments/36c/member-pins.mjs'), path.join(out, 'member-pins.mjs'));
 fs.copyFileSync(path.join(root, 'deployments/36c/roster-access.mjs'), path.join(out, 'roster-access.mjs'));
 configureMemberAccess(root, out, { invitations: !local || process.argv.includes('--snapshot'), allowDemo: local });
+for (const dir of [out,path.join(out,'public')]) fs.copyFileSync(path.join(root,'deployments/36c/duel-rules.mjs'),path.join(dir,'duel-rules.mjs'));
 fs.copyFileSync(path.join(root, 'deployments/36c/duel-targets.mjs'), path.join(out, 'duel-targets.mjs'));
 fs.copyFileSync(path.join(root, 'deployments/36c/duel-target-ui.js'), path.join(out, 'public/duel-target-ui.js'));
 let duelTargetApp = fs.readFileSync(appPath, 'utf8');
@@ -234,12 +238,17 @@ duelTargetApp = duelTargetApp
 
 for (const [before, after] of [
   ["mountAdminSections(document.getElementById('main'));", "mountAdminSections(document.getElementById('main'));\n    void mountDuelTargets(document.getElementById('main'), api);"],
+  ["const allowed = [", "const allowed = ['duel-accountability', "],
+  ["(route === 'admin' && !state.user?.isAdmin)", "(route === 'admin' && !state.user?.isAdmin) || (route === 'duel-accountability' && !canReviewDuel(state.user))"],
+  ["${state.user.isAdmin ? navButton('admin', 'Admin')", "${canReviewDuel(state.user) ? navButton('duel-accountability', 'Duel Accountability') : ''} ${state.user.isAdmin ? navButton('admin', 'Admin')"],
+  ["if (route === 'admin') return renderAdmin();", "if (route === 'duel-accountability') return renderAccountability(main,api,esc);\n  if (route === 'admin') return renderAdmin();"],
   ['.map(value => `<td class="numeric">${fmt(value)}</td>`)', '.map((value, index) => targetScoreCell(data, value, index, fmt(value), row.playerDayScoresAvailable?.[index]))']
 ]) {
   if (!duelTargetApp.includes(before)) throw new Error('36C Duel target mount changed: ' + before);
   duelTargetApp = duelTargetApp.replace(before, after);
 }
-fs.writeFileSync(appPath, "import { mountDuelTargets, targetScoreCell } from './duel-target-ui.js';\n" + duelTargetApp);
+fs.copyFileSync(path.join(root,'deployments/36c/duel-accountability.js'),path.join(out,'public/duel-accountability.js'));
+fs.writeFileSync(appPath, "import {canReviewDuel} from './duel-rules.mjs';\nimport {renderAccountability} from './duel-accountability.js';\nimport { mountDuelTargets, targetScoreCell } from './duel-target-ui.js';\n" + duelTargetApp);
 
 {
   fs.copyFileSync(path.join(root,'deployments/36c/warehouse-api.mjs'),path.join(out,'warehouse-api.mjs'));

@@ -2,16 +2,71 @@ import { rosterResponse } from './roster-access.mjs';
 
 const events = ['alliance_duel', 'state_ruler', 'glory_war'];
 
-const selectTargets = 'SELECT day_index AS day, mode, minimum FROM duel_day_targets WHERE cycle_id=? AND cycle_week=? ORDER BY day_index';
+import { canReviewDuel, effectiveRules, historyFor, evaluate, validRule, scoreTarget } from './duel-rules.mjs';
 
-export async function addDuelTargets(response, env) {
+const selectTargets = 'SELECT cycle_id AS cycle, cycle_week AS week, day_index AS day, mode, minimum, maximum, tolerance FROM duel_day_targets';
+
+export async function adminAccountability(request, env, ctx, portal) {
+  const url = new URL(request.url);
+  const auth = await portal.fetch(new Request(new URL('/api/auth/me',url),{headers:request.headers}),env,ctx);
+  if (!auth.ok || !canReviewDuel((await auth.json()).user)) return rosterResponse({error:'Access denied.'},403);
+  if (request.method !== 'GET') return rosterResponse({error:'Method not allowed.'},405);
+  url.pathname = '/api/duel';
+  const response = await portal.fetch(new Request(url,{headers:request.headers}),env,ctx);
+  return addDuelTargets(response,env,true);
+}
+
+export async function addDuelTargets(response, env, review=false) {
   if (!response.ok) return response;
   const data = await response.json();
-  const targets = await env.DB.prepare(selectTargets).bind(data.cycleId, data.cycleWeek).all();
-  const bye = await env.DB.prepare("SELECT multiplier FROM duel_bye_weeks WHERE event_type='alliance_duel' AND cycle_id=? AND cycle_week=?")
-    .bind(data.cycleId, data.cycleWeek).first();
-  const dayTargets = bye ? Array.from({ length: 6 }, (_, index) => ({ day: index + 1, mode: 'save' })) : targets.results;
-  return rosterResponse({ ...data, dayTargets });
+  const {cycleId:cycle,cycleWeek:week} = data;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cycle) || !Number.isFinite(Date.parse(cycle)) || !Number.isInteger(week) || week<1 || week>4) return rosterResponse(data);
+  const source = env.SNAPSHOT_DB || env.DB;
+  const [targets,byes] = await env.DB.batch([
+    env.DB.prepare(selectTargets),
+    env.DB.prepare("SELECT cycle_id AS cycle,cycle_week AS week FROM duel_bye_weeks WHERE event_type='alliance_duel'")
+  ]);
+  const rules = effectiveRules(targets.results,byes.results,cycle,week);
+  if (!review) return rosterResponse({...data, dayTargets:rules});
+  const history = historyFor(targets.results,byes.results,cycle,week);
+  const prior = new Map();
+  const scores = source.prepare(`SELECT public_id AS id, d.score, d.name_at_capture AS name
+    FROM duel_daily d JOIN players USING(uid)
+    WHERE cycle_id=? AND cycle_week=? AND day_index=? AND score>?`);
+  const final = source.prepare(`SELECT public_id AS id,day_index AS day FROM duel_daily d JOIN players USING(uid)
+    WHERE cycle_id=? AND cycle_week=? AND unixepoch(d.captured_at)*1000 >= week_start_time + day_index*86400000 AND week_start_time>0`);
+  const [closed,...past] = await source.batch([final.bind(cycle,week),
+    ...history.map(r=>scores.bind(r.cycle,r.week,r.day,r.maximum))]);
+  const complete = new Set(closed.results.map(row=>row.id+'/'+row.day));
+  past.forEach(({results},i)=>{
+    const {cycle,week,day} = history[i];
+    for (const {id,name,score} of results) {
+      const key = id+'/'+day;
+      if (!prior.has(key) && scoreTarget(history[i],score)[0]==='red') prior.set(key,{id,cycle,week,day,name,score});
+    }
+  });
+  for (const row of data.players) {
+    row.targets = rules.map((rule,i)=>{
+      const key = row.publicId+'/'+rule.day;
+      const score = row.playerDayScoresAvailable?.[i] === false ? null : row.dayScores[i];
+      const day = data.days[i];
+      const settled = complete.has(key) || (day?.isWin != null && day.officialAllianceScore === day.calculatedTotal && Date.now() >= Date.parse(cycle)+(7*(week-1)+rule.day+1)*86400000+7200000);
+      const result = evaluate(rule,score,prior.get(key),settled);
+      prior.delete(key);
+      return result;
+    });
+  }
+  // A scheduled week may have no player rows yet. Keep those obligations visible.
+  const absent = new Map();
+  for (const previous of prior.values()) {
+    const {id,name,day} = previous;
+    if (!absent.has(id)) absent.set(id,{publicId:id,name,dayScores:Array(6).fill(null),
+      playerDayScoresAvailable:Array(6).fill(false),targets:Array.from({length:6},()=>({}))});
+    absent.get(id).targets[day-1] = evaluate(rules[day-1],null,previous,false);
+  }
+  return rosterResponse({cycleId:cycle,cycleWeek:week,dayTargets:rules,
+    players:[...data.players,...absent.values()], recorded:data.players.length});
+
 }
 
 export async function adminDuelTargets(request, env, ctx, portal) {
@@ -32,7 +87,7 @@ export async function adminDuelTargets(request, env, ctx, portal) {
       LEFT JOIN duel_week_context c USING (cycle_id, cycle_week)
       ORDER BY cycle DESC, week DESC
     `).all();
-    const saved = await env.DB.prepare('SELECT cycle_id AS cycle, cycle_week AS week, day_index AS day, mode, minimum FROM duel_day_targets').all();
+    const saved = await env.DB.prepare(selectTargets).all();
     const captures = await source.prepare(`
       SELECT cycle_id AS cycle, cycle_week AS week, day_index AS day, COUNT(*) AS players
       FROM duel_daily GROUP BY cycle_id, cycle_week, day_index
@@ -50,6 +105,7 @@ export async function adminDuelTargets(request, env, ctx, portal) {
   const body = await request.json().catch(() => null);
   const { cycle, week, days, event = 'alliance_duel', bye, multiplier, settings } = body || {};
   if (typeof cycle !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(cycle) ||
+      !Number.isFinite(Date.parse(cycle)) || new Date(cycle).toISOString().slice(0,10) !== cycle ||
       !Number.isInteger(week) || week < 1 || week > 4 || !events.includes(event) ||
       !['days', 'bye'].includes(settings)) {
     return rosterResponse({ error: 'Choose a valid event, cycle and week.' }, 400);
@@ -65,16 +121,17 @@ export async function adminDuelTargets(request, env, ctx, portal) {
     return rosterResponse({ ok: true });
   }
   if (event !== 'alliance_duel' || !Array.isArray(days) || days.length !== 6 ||
-      days.some(rule => !rule || !['normal', 'save', 'minimum'].includes(rule.mode) ||
-        (rule.mode === 'minimum' && (!Number.isSafeInteger(rule.minimum) || rule.minimum < 1)))) {
-    return rosterResponse({ error: 'Choose a valid target for each Duel day.' }, 400);
+      days.some(rule => !validRule(rule))) {
+    return rosterResponse({ error: 'Check each target, range and buffer.' }, 400);
   }
   const remove = env.DB.prepare('DELETE FROM duel_day_targets WHERE cycle_id=? AND cycle_week=?');
-  const insert = env.DB.prepare('INSERT INTO duel_day_targets (cycle_id, cycle_week, day_index, mode, minimum) VALUES (?,?,?,?,?)');
+  const insert = env.DB.prepare('INSERT INTO duel_day_targets (cycle_id, cycle_week, day_index, mode, minimum, maximum, tolerance) VALUES (?,?,?,?,?,?,?)');
   await env.DB.batch([
     remove.bind(cycle, week),
-    ...days.flatMap((rule, index) => rule.mode === 'normal' ? [] : [
-      insert.bind(cycle, week, index + 1, rule.mode, rule.mode === 'minimum' ? rule.minimum : 0)
+    ...days.flatMap((rule, index) => rule.mode === 'inherit' ? [] : [
+      insert.bind(cycle, week, index + 1, rule.mode, ['minimum','range'].includes(rule.mode) ? rule.minimum : 0,
+        ['save','range'].includes(rule.mode) ? rule.maximum : 6000000,
+        ['save','range'].includes(rule.mode) ? rule.tolerance : 1500000)
     ])
   ]);
   return rosterResponse({ ok: true });

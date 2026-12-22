@@ -352,3 +352,52 @@ html[data-theme="dark"] .power-tier.intermediate{--tier:#9aceff}
  .league-result strong{display:block}
  #cycle-select{font-size:.87rem}
 }
+
+.target-day {display:grid;grid-template-columns: minmax(160px,1.35fr) repeat(3,minmax(108px,1fr)) 1fr;gap:10px;align-items:end;padding:12px 0;border-bottom:1px solid var(--border)}
+.target-day label {display:grid;gap:5px;text-transform:capitalize;min-width:0}
+.target-day [hidden] {display:none}
+.target-day :is(input,select) {width:100%;min-width:0}
+.target-day [data-preview] {color:#ebc47b;align-self:center}
+.target-day [data-duel-result] {grid-column:1/-1;opacity:.78}
+@media(max-width:900px){
+.target-day {grid-template-columns:repeat(2,minmax(0,1fr))}
+.target-day label:first-child {grid-column:1/-1}
+.duel-settings-group {min-width:0}
+.target-day :is(input,select) {font-size:16px}
+}
+
+#duel-table td[data-duel-target].duel-daily-low {
+  color:#ff9797!important;
+  background:color-mix(in srgb,var(--red-soft) 65%,var(--card))!important;
+}
+@media(max-width:700px){
+  #duel-table .responsive-table td[data-duel-target] {display:block;min-width:0}
+  #duel-table .responsive-table td[data-duel-target]::before {display:block}
+}
+
+.duel-review h1{margin:6px 0 20px}
+.duel-review [hidden]{display:none}
+.duel-review small{display:block;color:var(--muted);font-size:13px;line-height:1.5}
+.review-controls{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.review-controls label{display:grid;gap:5px;min-width:0;max-width:100%}
+.review-controls :is(select,input){min-width:0;max-width:100%;width:100%}
+.review-summary,.review-days{display:grid;gap:10px;margin:18px 0;grid-template-columns:repeat(4,minmax(0,1fr))}
+.review-summary div,.review-days button{border:1px solid var(--line);border-radius:14px;background:var(--card);padding:15px;text-align:left;color:var(--ink)}
+.review-summary strong{font-size:26px}
+.review-days{grid-template-columns:repeat(6,minmax(0,1fr))}
+.review-days button{font:inherit;font-weight:700;cursor:pointer}
+.review-days strong{display:block;color:#ebc47b;margin-top:12px}
+.duel-review [aria-pressed=true],.review-days button:hover{background:#302919;border-color:#d7ae60;color:#ffe6b9}
+.review-row{display:grid;grid-template-columns:1fr 1fr 1.35fr 1fr;align-items:center;padding:14px 18px;gap:12px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.review-row+.review-row{border-top:1px solid var(--line)}
+.review-missed,.review-issued,.review-red{color:#ff9996}
+.review-met,.review-green{color:#94d6a6}
+.review-pending,.review-held,.review-yellow{color:#e8c37c}
+@media(max-width:950px){.review-days{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:680px){
+.review-row,.review-summary,.review-days{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.review-controls label{width:100%}
+.review-controls :is(input,select){font-size:16px}
+.review-summary div,.review-days button,.review-row{padding:11px}
+.review-days strong{margin-top:4px}
+}

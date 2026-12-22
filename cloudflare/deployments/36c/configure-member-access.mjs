@@ -89,8 +89,13 @@ export function configureMemberAccess(root, out, { invitations, allowDemo }) {
     if (file === 'app-v075.js') {
       const outcomeBadge = '      if (badges.children.length)';
       if (!script.includes(outcomeBadge)) throw new Error('Duel outcome badge mount changed.');
-      script = script.replace(outcomeBadge, `      if (data.dayTargets?.some(target => target.day === day.dayIndex && target.mode === 'save')) {
-        badges.insertAdjacentHTML('beforeend', '<span class="duel-result-badge save">SAVE</span>');
+      script = script.replace(outcomeBadge, `      const rule = data.dayTargets?.find(target => target.day === day.dayIndex);
+      if (rule?.label) {
+        const badge = document.createElement('span');
+        badge.className = 'duel-result-badge save';
+        badge.textContent = rule.label;
+        if (['save','range'].includes(rule.mode)) badge.title = '×3 '+(rule.mode==='range'||!rule.tolerance?'above ':'at ')+format(rule.maximum+rule.tolerance);
+        badges.append(badge);
       }
 ${outcomeBadge}`);
 
