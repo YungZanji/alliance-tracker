@@ -11,7 +11,7 @@ const open = ['issued','held','waiting','pending','missed'];
 export function reviewRows(data) {
   return data.players.flatMap(player => player.targets.map((t,index)=>{
     const score = player.playerDayScoresAvailable?.[index] === false ? null : player.dayScores[index];
-    const status = t.status === 'pending' && score == null ? 'waiting' : t.status;
+    const status = t.status==='issued' && t.prior ? 'held' : t.status === 'pending' && score == null ? 'waiting' : t.status;
     const gap = ['pending','missed','met'].includes(status) ? Math.max(0,t.target-score) : null;
     return {...t,status,gap,index,score,id:player.publicId,name:player.name,owed:open.includes(status)};
   }).filter(r=>r.score!=null || r.status)).sort((a,b)=>
@@ -27,7 +27,7 @@ const period = w => {
 export async function renderAccountability(main,api,esc) {
   const host = document.createElement('section');
   host.className='duel-review';
-  host.innerHTML=`<div class="eyebrow">36C · Administrator only</div><h1>Duel Accountability</h1>
+  host.innerHTML=`<div class="eyebrow">36C · Leadership</div><h1>Duel Accountability</h1>
     <div class="review-controls"><label>Match week<select class="select" data-week></select></label>
     <button class="btn" data-current>Latest week</button><button class="btn" data-reload>Refresh</button></div>
     <p role="status">Loading weeks…</p><div data-report hidden>
@@ -57,12 +57,15 @@ export async function renderAccountability(main,api,esc) {
     find('[data-list]').innerHTML=visible.length?visible.map(r=>{
       const origin=r.prior || (r.status==='issued'?{...weeks[week.selectedIndex],score:r.score}:null);
       const savedOn=origin && new Date(Date.parse(origin.cycle)+(7*(origin.week-1)+r.index+1)*86400000);
-      const source=origin ? 'Save on '+savedOn.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'})+' · '+fmt(origin.score) : '';
+      const matchup=origin && weeks.find(w=>w.cycle===origin.cycle && w.week===origin.week);
+      const source=origin ? 'Week '+origin.week+(matchup?.opponent?' vs '+esc(matchup.opponent):'')+
+        ' · '+savedOn.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}) : '';
       return `<article class="review-row">
         <div><strong>${esc(r.name)}</strong><small>${names[r.index]}</small></div>
-        <div><small>Day score</small>${fmt(r.score)}${r.over?'<small>+'+fmt(r.over)+' over</small>':''}</div>
-        <div><small>×3 target</small>${fmt(r.target)}<small>${source}</small></div>
-        <div><strong class="review-${r.status || r.color}">${states[r.status] || r.label || 'No ×3'}</strong>
+        <div><small>Save day score</small>${fmt(origin?.score)}<small>${source}</small></div>
+        <div><small>Selected day score</small>${fmt(r.score)}${r.over?'<small class="review-'+r.color+'">+'+fmt(r.over)+' over cap</small>':''}</div>
+        <div><small>×3 target</small>${fmt(r.target)}</div>
+        <div><strong class="review-pill review-${r.status || r.color}">${states[r.status] || r.label || 'No ×3'}</strong>
         <small>${r.gap ? fmt(r.gap)+' short' : r.status==='held'||r.status==='issued'?'Next '+names[r.index]+' push':''}</small></div>
       </article>`;
     }).join(''):'<div class="empty">No matching scores or requirements.</div>';
@@ -73,7 +76,7 @@ export async function renderAccountability(main,api,esc) {
     report.hidden=true;
     try{
       if(refresh){
-        const catalog=await api('/api/admin/duel-targets');
+        const catalog=await api('/api/admin/duel-accountability?catalog=1');
         if(token!==version||!host.isConnected)return;
         const previous=week.value;
         weeks=catalog.weeks.filter(w=>trackedWeek(w.cycle,w.week));
@@ -93,7 +96,7 @@ export async function renderAccountability(main,api,esc) {
         const group=rows.filter(r=>r.index===i);
         const summary=isSave(rule)?group.filter(r=>r.over).length+' over cap':
           rule.mode==='free'?'Unrestricted':group.some(r=>r.score!=null)?group.filter(r=>r.status==='missed').length+' missed':'No scores yet';
-        return `<button type="button" data-day="${i}">${names[i]}<small>${esc(rule.label||'PUSH')}</small><strong>${group.filter(r=>r.owed).length} owing</strong><small>${summary}</small></button>`;
+        return `<button type="button" data-day="${i}">${names[i]}<small><span class="review-pill">${esc(rule.label||'PUSH')}</span></small><strong>${group.filter(r=>r.owed).length} owing</strong><small>${summary}</small></button>`;
       }).join('');
       draw();
       report.hidden=false;

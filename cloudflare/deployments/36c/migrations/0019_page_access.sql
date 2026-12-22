@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS member_page_access (
+  uid TEXT NOT NULL REFERENCES players(uid) ON DELETE CASCADE,
+  page TEXT NOT NULL,
+  granted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(uid,page)
+);

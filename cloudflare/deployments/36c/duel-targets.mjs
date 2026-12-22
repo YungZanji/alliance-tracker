@@ -11,6 +11,7 @@ export async function adminAccountability(request, env, ctx, portal) {
   const auth = await portal.fetch(new Request(new URL('/api/auth/me',url),{headers:request.headers}),env,ctx);
   if (!auth.ok || !canReviewDuel((await auth.json()).user)) return rosterResponse({error:'Access denied.'},403);
   if (request.method !== 'GET') return rosterResponse({error:'Method not allowed.'},405);
+  if (url.searchParams.has('catalog')) return rosterResponse({weeks:(await weekCatalog(env)).results});
   url.pathname = '/api/duel';
   const response = await portal.fetch(new Request(url,{headers:request.headers}),env,ctx);
   return addDuelTargets(response,env,true);
@@ -76,18 +77,7 @@ export async function adminDuelTargets(request, env, ctx, portal) {
   if (!auth.ok || !(await auth.json()).user?.isAdmin) return rosterResponse({ error: 'Access denied.' }, 403);
   if (request.method === 'GET') {
     const source = env.SNAPSHOT_DB || env.DB;
-    const catalog = await source.prepare(`
-      SELECT w.cycle_id AS cycle, w.cycle_week AS week, m.duel_group AS leagueGroup,
-        COALESCE(NULLIF(c.opponent_abbr,''), NULLIF(m.opponent_abbr,''), '') AS opponent
-      FROM (
-        SELECT DISTINCT cycle_id, cycle_week FROM duel_weekly
-        UNION SELECT cycle_id, cycle_week FROM duel_seasons
-        UNION SELECT cycle_id, cycle_week FROM duel_matchups
-      ) w
-      LEFT JOIN duel_matchups m USING (cycle_id, cycle_week)
-      LEFT JOIN duel_week_context c USING (cycle_id, cycle_week)
-      ORDER BY cycle DESC, week DESC
-    `).all();
+    const catalog = await weekCatalog(env);
     const saved = await env.DB.prepare(selectTargets).all();
     const captures = await source.prepare(`
       SELECT cycle_id AS cycle, cycle_week AS week, day_index AS day, COUNT(*) AS players
@@ -136,4 +126,20 @@ export async function adminDuelTargets(request, env, ctx, portal) {
     ])
   ]);
   return rosterResponse({ ok: true });
+}
+
+function weekCatalog(env) {
+    const source = env.SNAPSHOT_DB || env.DB;
+    return source.prepare(`
+      SELECT w.cycle_id AS cycle, w.cycle_week AS week, m.duel_group AS leagueGroup,
+        COALESCE(NULLIF(c.opponent_abbr,''), NULLIF(m.opponent_abbr,''), '') AS opponent
+      FROM (
+        SELECT DISTINCT cycle_id, cycle_week FROM duel_weekly
+        UNION SELECT cycle_id, cycle_week FROM duel_seasons
+        UNION SELECT cycle_id, cycle_week FROM duel_matchups
+      ) w
+      LEFT JOIN duel_matchups m USING (cycle_id, cycle_week)
+      LEFT JOIN duel_week_context c USING (cycle_id, cycle_week)
+      ORDER BY cycle DESC, week DESC
+    `).all();
 }

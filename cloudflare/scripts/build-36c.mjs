@@ -209,7 +209,7 @@ fs.copyFileSync(path.join(root,'deployments/36c/lifetime-leaderboard.js'),path.j
 const orderPath=path.join(out,'public/app-v080.js');
 const navSource=fs.readFileSync(orderPath,'utf8');
 if (!navSource.includes("'Guide','Polls'")) throw new Error('36C navigation order changed');
-fs.writeFileSync(orderPath,navSource.replace("'Guide','Polls'", "'Guide','Duel Accountability','Polls'").replace("'Alliance Duel','State Ruler'","'Alliance Duel','Points Calculator · Beta','Power','Duel League','State Ruler'"));
+fs.writeFileSync(orderPath,navSource.replace("'Guide','Polls'", "'Guide','Duel Accountability','Warehouses','Polls'").replace("'Alliance Duel','State Ruler'","'Alliance Duel','Points Calculator · Beta','Power','Duel League','State Ruler'"));
 const guidePath=path.join(out,'public/app-v072.js');
 let guide=fs.readFileSync(guidePath,'utf8');
 // Prevent the retained guide extension from mounting navigation or a direct route.
@@ -236,7 +236,7 @@ let html = fs.readFileSync(htmlPath, 'utf8')
     '<link rel="icon" href="/brand/alliance-36c-favicon.svg" type="image/svg+xml" sizes="any">',
     '<link rel="apple-touch-icon" href="/brand/alliance-36c-favicon-180.png" sizes="180x180">'
   ].join('\n  '))
-  .replace('</head>', '<link rel="stylesheet" href="/brand/theme.css?v=14">\n</head>');
+  .replace('</head>', '<link rel="stylesheet" href="/brand/theme.css?v=15">\n</head>');
 fs.writeFileSync(htmlPath, html);
 
 fs.cpSync(path.join(root, 'deployments/36c/migrations'), path.join(out, 'migrations'), { recursive: true });
@@ -257,17 +257,17 @@ duelTargetApp = duelTargetApp
 
 for (const [before, after] of [
   ["mountAdminSections(document.getElementById('main'));", "mountAdminSections(document.getElementById('main'));\n    void mountDuelTargets(document.getElementById('main'), api);"],
-  ["const allowed = [", "const allowed = ['duel-accountability', "],
-  ["(route === 'admin' && !state.user?.isAdmin)", "(route === 'admin' && !state.user?.isAdmin) || (route === 'duel-accountability' && !canReviewDuel(state.user))"],
-  ["${state.user.isAdmin ? navButton('admin', 'Admin')", "${canReviewDuel(state.user) ? navButton('duel-accountability', 'Duel Accountability') : ''} ${state.user.isAdmin ? navButton('admin', 'Admin')"],
-  ["if (route === 'admin') return renderAdmin();", "if (route === 'duel-accountability') return renderAccountability(main,api,esc);\n  if (route === 'admin') return renderAdmin();"],
+  ["const allowed = [", "const allowed = [...Object.keys(pageLabels), "],
+  ["(route === 'admin' && !state.user?.isAdmin)", "(route === 'admin' && !state.user?.isAdmin) || (Object.hasOwn(pageLabels,route) && !hasPage(state.user,route))"],
+  ["${state.user.isAdmin ? navButton('admin', 'Admin')", "${Object.entries(pageLabels).filter(([key])=>hasPage(state.user,key)).map(([key,label])=>navButton(key,label)).join(' ')} ${state.user.isAdmin ? navButton('admin', 'Admin')"],
+  ["if (route === 'admin') return renderAdmin();", "if (route === 'polls') return openFeature(async()=> (await import('./app-v073.js')).renderPollArchive);\n  if (route === 'warehouses') return openFeature(async()=> { const [feature]=await Promise.all([import('./warehouse-submissions.mjs'),loadCalculatorStyles()]); return ()=>{main.innerHTML='<div class=eyebrow>36C · Leadership</div><h1>Warehouses</h1>';feature.mountWarehouseAdmin(main);}; });\n  if (route === 'duel-accountability') return renderAccountability(main,api,esc);\n  if (route === 'admin') return renderAdmin();"],
   ['.map(value => `<td class="numeric">${fmt(value)}</td>`)', '.map((value, index) => targetScoreCell(data, value, index, fmt(value), row.playerDayScoresAvailable?.[index]))']
 ]) {
   if (!duelTargetApp.includes(before)) throw new Error('36C Duel target mount changed: ' + before);
   duelTargetApp = duelTargetApp.replace(before, after);
 }
 fs.copyFileSync(path.join(root,'deployments/36c/duel-accountability.js'),path.join(out,'public/duel-accountability.js'));
-fs.writeFileSync(appPath, "import {canReviewDuel} from './duel-rules.mjs';\nimport {renderAccountability} from './duel-accountability.js';\nimport { mountDuelTargets, targetScoreCell } from './duel-target-ui.js';\n" + duelTargetApp);
+fs.writeFileSync(appPath, "import {hasPage,pageLabels,isOwner} from './duel-rules.mjs';\nimport {mountPageAccess} from './page-access.js';\nimport {renderAccountability} from './duel-accountability.js';\nimport { mountDuelTargets, targetScoreCell } from './duel-target-ui.js';\n" + duelTargetApp);
 
 {
   fs.copyFileSync(path.join(root,'deployments/36c/warehouse-api.mjs'),path.join(out,'warehouse-api.mjs'));
@@ -299,15 +299,8 @@ fs.writeFileSync(appPath, "import {canReviewDuel} from './duel-rules.mjs';\nimpo
   if (![routes, duel, calculatorNav, homeDuelCard].every(anchor => app.includes(anchor))) throw new Error('Duel calculator mount changed.');
   const adminMount = "mountAdminSections(document.getElementById('main'));";
   if (!app.includes(adminMount)) throw new Error('Duel calculator admin mount changed.');
-  const adminSections = path.join(out,'public/admin-sections.js');
-  const sectionList = fs.readFileSync(adminSections,'utf8');
-  const overview = "  { id: 'overview',";
-  if (!sectionList.includes(overview)) throw new Error('Admin section list changed.');
-  fs.writeFileSync(adminSections,sectionList.replace(overview,
-    "  { id: 'warehouse', label: 'Warehouses', selector: '#warehouse-admin' },\n" + overview));
-  fs.writeFileSync(appPath, "import { renderDuelCalculator } from './duel-calculator.mjs';\n" +
-    "import { mountWarehouseAdmin } from './warehouse-submissions.mjs';\n" + app
-    .replace(adminMount, "mountWarehouseAdmin(document.getElementById('main'));\n    " + adminMount)
+  fs.writeFileSync(appPath, "import { renderDuelCalculator } from './duel-calculator.mjs';\n" + app
+    .replace(adminMount, "if (isOwner(state.user)) mountPageAccess(document.getElementById('main'),api,esc);\n    " + adminMount)
     .replace(routes, routes + "'duel-calculator', ")
     .replace(duel, "if (route === 'duel-calculator') return renderDuelCalculator(main, state.user.publicId);\n  " + duel)
     .replace(homeDuelCard, `<a class="card feature-card clickable calculator-home-card" href="#duel-calculator">
@@ -332,7 +325,6 @@ fs.writeFileSync(appPath, "import {canReviewDuel} from './duel-rules.mjs';\nimpo
 
   for (const [symbol, file] of [
     ['renderDuelCalculator', 'duel-calculator.mjs'],
-    ['mountWarehouseAdmin', 'warehouse-submissions.mjs'],
     ['renderDuelLeague', 'duel-league.js'],
     ['renderPower', 'power-page.js?v=7'],
     ['mountPowerAdmin', 'power-admin.js'],
@@ -348,17 +340,12 @@ fs.writeFileSync(appPath, "import {canReviewDuel} from './duel-rules.mjs';\nimpo
   replace("return renderCanyon();",
     "return openFeature(async () => { const feature = await import('./canyon-guide.js'); return () => feature.renderCanyonGuide(main); });");
   replace("function renderCanyon() { renderCanyonGuide(document.getElementById('main')); }", "");
-  replace("    void mountPowerAdmin(document.getElementById('main'));", "");
-  replace("    mountWarehouseAdmin(document.getElementById('main'));",
-    `    const [warehouse, power] = await Promise.allSettled([
-      Promise.all([import('./warehouse-submissions.mjs'), loadCalculatorStyles()]),
-      import('./power-admin.js')
-    ]);
+  replace("    void mountPowerAdmin(document.getElementById('main'));",
+    `    const [power] = await Promise.allSettled([import('./power-admin.js')]);
     if (state.navigation !== navigation) return;
     const main = document.getElementById('main');
-    if (warehouse.status === 'fulfilled') warehouse.value[0].mountWarehouseAdmin(main);
     if (power.status === 'fulfilled') void power.value.mountPowerAdmin(main);
-    for (const [name, result] of [['Warehouses', warehouse], ['Power tools', power]]) {
+    for (const [name, result] of [['Power tools', power]]) {
       if (result.status !== 'rejected') continue;
       const retry = document.createElement('button');
       retry.type = 'button';
@@ -454,6 +441,30 @@ async function openFeature(load) {
   fs.writeFileSync(htmlPath, fs.readFileSync(htmlPath, 'utf8')
     .replace('<link rel="stylesheet" href="/duel-calculator.css">\n', ''));
 }
+
+// Route Polls through the same page registry as other leadership tools.
+fs.copyFileSync(path.join(root,'deployments/36c/page-access.mjs'),path.join(out,'page-access.mjs'));
+fs.copyFileSync(path.join(root,'deployments/36c/page-access.js'),path.join(out,'public/page-access.js'));
+fs.appendFileSync(path.join(out,'src/scoring-entry-v139.js'),'\nexport {listPolls,pollDetail};\n');
+const archivePath=path.join(out,'public/app-v073.js');
+const archive=fs.readFileSync(archivePath,'utf8')
+  .replace(/let scheduled =[\s\S]*?(?=async function api)/,'')
+  .replace('async function renderPollArchive() {', "export async function renderPollArchive() { selectedPollId='';")
+  .replace('let pollsBusy = false;', 'let archiveVersion = 0;')
+  .replace('if (!main || pollsBusy) return;', 'if (!main) return;')
+  .replace('pollsBusy = true;', 'const version = ++archiveVersion;')
+  .replaceAll("if (location.hash !== '#polls')", "if (version !== archiveVersion || location.hash !== '#polls' || !main.isConnected)")
+  .replace(/\} finally \{\s*pollsBusy = false;\s*\}/, '}')
+  .replace("'.polls-nav'", "'[data-route=polls]'")
+  .replace('ADMIN ARCHIVE','Leadership')
+  .replace(/.*pollsRendered.*\n/g,'');
+if (!archive.includes('export async function renderPollArchive') || archive.includes('ensurePollsNav')) throw Error('Poll archive changed');
+fs.writeFileSync(archivePath,archive);
+const activityPath=path.join(out,'public/app-v078.js');
+fs.writeFileSync(activityPath,fs.readFileSync(activityPath,'utf8')
+  .replace("if (location.hash === '#activity' &&", "if (location.hash === '#activity' && document.querySelector('[data-route=admin]') &&"));
+const backfillPath=path.join(out,'public/app-v074.js');
+fs.writeFileSync(backfillPath,fs.readFileSync(backfillPath,'utf8').replace("if (location.hash === '#polls')", "if (location.hash === '#polls' && document.querySelector('[data-route=admin]'))"));
 
 fs.copyFileSync(path.join(root, 'deployments/36c/catalog-power.js'), path.join(out, 'catalog-power.js'));
 fs.copyFileSync(path.join(root,'deployments/36c/terminal-duel.js'),path.join(out,'terminal-duel.js'));

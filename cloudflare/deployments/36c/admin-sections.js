@@ -1,5 +1,6 @@
 const sections = [
   { id: 'member', label: 'Member Access', selector: '#member-pin-admin, #guest-access-admin' },
+  { id: 'access', label: 'Admin Access', selector: '#page-access' },
   { id: 'roster', label: 'Roster & Power', selector: '.power-admin' },
   { id: 'scoring', label: 'Scoring', selector: '.admin-grid' },
   { id: 'save', label: 'Save & Byes', selector: '#duel-target-admin' },

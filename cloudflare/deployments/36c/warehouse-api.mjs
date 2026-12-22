@@ -1,3 +1,4 @@
+import {hasPage} from './duel-rules.mjs';
 import { warehouseItems } from './public/warehouse-catalog.mjs';
 import { duelDays } from './public/duel-calculator-rules.mjs';
 
@@ -22,7 +23,7 @@ export async function handleWarehouse(request, env, ctx, tracker) {
   if (!auth.ok) return auth;
   const { user } = await auth.json();
   if (leader) {
-    if (!user?.isAdmin) return fail('Administrator access is required.', 403);
+    if (!hasPage(user,'warehouses')) return fail('Warehouse access is required.', 403);
     if (request.method !== 'GET') return fail('Method not allowed.', 405);
     const member=url.searchParams.get('member');
     if (member !== null) {

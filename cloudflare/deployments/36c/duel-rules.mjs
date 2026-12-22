@@ -1,5 +1,5 @@
 // 36C owner account. A display name or a second admin role alone is insufficient.
-export const canReviewDuel = user => user?.isAdmin === true && user.publicId === '740d86c0694d451ebf9c5520ef4d70a9';
+export const isOwner = user => user?.isAdmin === true && user.publicId === '740d86c0694d451ebf9c5520ef4d70a9';
 
 // Begin enforcement on the VaLK Monday, preserving older score history.
 export const trackedWeek = (cycle,week) => Date.parse(cycle) + 7*(week-1)*86400000 >= Date.parse('2026-12-13');
@@ -66,7 +66,7 @@ export function evaluate(rule, score, prior, complete) {
   const result = {color,label};
   if (known && isSave(rule) && score > rule.maximum) result.over = score - rule.maximum;
   if (isSave(rule) && color === 'red') {
-    const higher = prior && prior.score > score ? prior : undefined;
+    const higher = prior && prior.score >= score ? prior : undefined;
     return {...result,status:'issued',target:(higher?.score ?? score)*3,prior:higher};
   }
   if (!prior) return result;
@@ -75,3 +75,8 @@ export function evaluate(rule, score, prior, complete) {
     : !known ? 'pending' : score >= target ? 'met' : complete ? 'missed' : 'pending';
   return {...result,status,target,prior,color:status === 'missed' ? 'red' : color || (status === 'met' ? 'green' : undefined)};
 }
+
+export const pageLabels = Object.freeze({'duel-accountability':'Duel Accountability', warehouses:'Warehouses', polls:'Polls'});
+export const hasPage = (user,key) => Object.hasOwn(pageLabels,key) && (isOwner(user) ||
+  Boolean(user?.publicId && !user.isAdmin && !user.isGuest && Array.isArray(user.pages) && user.pages.includes(key)));
+export const canReviewDuel = user => hasPage(user,'duel-accountability');

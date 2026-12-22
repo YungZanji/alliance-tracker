@@ -1,3 +1,6 @@
+import {withPages,manageAccess,readArchive} from './page-access.mjs';
+import {isOwner} from './duel-rules.mjs';
+import {listPolls,pollDetail} from './src/scoring-entry-v139.js';
 import { handleWarehouse } from './warehouse-api.mjs';
 import { adminAccountability, addDuelTargets, adminDuelTargets } from './duel-targets.mjs';
 import { power } from './power.js';
@@ -12,6 +15,12 @@ const DUEL_DATASETS = new Set([
   'alliance_duel_season', 'alliance_duel_group', 'alliance_duel_results',
   'alliance_duel_rankings', 'alliance_duel_league_totals'
 ]);
+const pagePortal = {
+  async fetch(request,env,ctx) {
+    const result=await portal.fetch(request,env,ctx);
+    return new URL(request.url).pathname==='/api/auth/me'?withPages(result,env):result;
+  }
+};
 const memberPortal = {
   async fetch(request, env, ctx) {
     const response = await portal.fetch(request, env, ctx);
@@ -44,14 +53,23 @@ const tracker = {
       const memberResponse = handleMemberPins(request, env, ctx, memberPortal, url.pathname);
       if (memberResponse) return memberResponse;
     }
+    if (url.pathname==='/api/auth/me' && request.method==='GET') return pagePortal.fetch(request,env,ctx);
+    const pollRead=request.method==='GET' && /^[/]api[/]admin[/]polls(?:[/][^/]+)?$/.test(url.pathname);
+    if (pollRead || url.pathname==='/api/admin/page-access' || url.pathname==='/api/admin/activity') {
+      const auth=await pagePortal.fetch(new Request(new URL('/api/auth/me',url),{headers:request.headers}),env,ctx);
+      if (!auth.ok) return auth;
+      const {user}=await auth.json();
+      if (url.pathname==='/api/admin/page-access') return manageAccess(request,env,user);
+      if (!isOwner(user)) return pollRead ? readArchive(url,env,user,listPolls,pollDetail) : rosterResponse({error:'Access denied.'},403);
+    }
     if (['/api/warehouse','/api/admin/warehouse','/api/duel-calculator/bonuses'].includes(url.pathname)) {
-      return handleWarehouse(request,env,ctx,portal);
+      return handleWarehouse(request,env,ctx,url.pathname==='/api/admin/warehouse'?pagePortal:portal);
     }
     if (['/api/power','/api/admin/power'].includes(url.pathname)) return power(request,env,ctx,portal);
     if (url.pathname === '/api/duel/lifetime-contribution' && request.method === 'GET') {
       return withRosterStatus(await handleLifetimeContribution(request,env,ctx,portal),env);
     }
-    if (url.pathname === '/api/admin/duel-accountability') return adminAccountability(request,env,ctx,portal);
+    if (url.pathname === '/api/admin/duel-accountability') return adminAccountability(request,env,ctx,pagePortal);
     if (url.pathname === '/api/admin/duel-targets') return adminDuelTargets(request, env, ctx, portal);
     if (url.pathname === '/api/duel' && request.method === 'GET') {
       return addDuelTargets(await withRosterStatus(await portal.fetch(request, env, ctx), env), env);
