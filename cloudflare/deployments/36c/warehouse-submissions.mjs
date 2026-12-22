@@ -1,3 +1,4 @@
+import {gallery,photoForm} from './warehouse-gallery.mjs';
 import { duelDays } from './duel-calculator-rules.mjs';
 import { warehouseItems, warehousePoints } from './warehouse-catalog.mjs';
 import { warehouseIcons, warehouseIconStrip } from './warehouse-icons.mjs';
@@ -291,7 +292,8 @@ export function mountWarehouseAdmin(main) {
         const view = inventoryTiles(entry);
         view.append(submissionHistory(entry.memberId));
         return view;
-      }]
+      }],
+      ...(entry.photos ? [['screenshots','Screenshots ('+entry.photos+')',()=>gallery(entry)]] : [])
     ]) {
       const button = document.createElement('button');
       button.type = 'button';
@@ -408,6 +410,7 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
   const warehouse=find('[data-warehouse]');
   const savedView=find('[data-saved]');
   const draftList=find('[data-draft-list]');
+  let attachments=[];
   const submit=form.querySelector('[type=submit]');
   form.append(submit.parentElement);
   const retry=find('[data-retry]');
@@ -451,7 +454,7 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
       action=()=>compare.click();
     } else if (dirty) {
       step=2;
-      instruction=submit.disabled ? 'Enter counts to submit your warehouse.' : 'Draft ready to submit. Leaders can see it after you submit.';
+      instruction=submit.disabled ? 'Enter counts to submit your warehouse.' : attachments.length ? 'Submit counts and '+attachments.length+' screenshots to authorized warehouse viewers.' : 'Counts only. Submitting removes prior screenshots. Rescan to attach images.';
       label=replacing ? 'Replace latest submission' : 'Submit to leaders';
       if (!submit.disabled) action=()=>{
         warehouse.open=true;
@@ -482,7 +485,7 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
     mobileAction.onclick=action ?? null;
   }
   function updateSubmit() {
-    submit.textContent=replacing ? 'Replace latest submission with this draft' : 'Submit warehouse to leaders';
+    submit.textContent=attachments.length ? 'Submit counts + '+attachments.length+' screenshots' : replacing ? 'Replace latest submission with this draft' : 'Submit warehouse to leaders';
     submit.disabled=!!pending || !!progress?.busy || (progress?.canApply && !progress.applied) || !dirty || (!Object.keys(readDraft()).length && !firstInvalid());
     updateWorkflow();
   }
@@ -591,7 +594,7 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
     loading=run(async ()=>{
       const data=await request(path);
       memberId=data.memberId;
-      if (reloadSubmitted) storeDraft(null);
+      if (reloadSubmitted) { attachments=[]; storeDraft(null); }
       let draft=storedDraft();
       // A reload can interrupt the PUT response before the browser clears its draft.
       // Only reconcile an acknowledged revision with exactly the same snapshot.
@@ -628,7 +631,7 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
     compare.hidden=true;
     savedView.parentElement.scrollIntoView({block:'center'});
   });
-  mountWarehouseImport(find('[data-import]'),async items=>{
+  mountWarehouseImport(find('[data-import]'),async (items,files)=>{
     if (form.hidden) await load();
     if (form.hidden) throw new Error('Could not load My warehouse. Try applying the scan again.');
     if (pending) throw new Error('Wait for the warehouse to finish saving, then apply again.');
@@ -639,6 +642,7 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
       if (!choice || choice==='cancel') throw new Error('Draft unchanged.');
       if (choice==='replace') for (const input of inputs.values()) input.value='';
     }
+    attachments=files;
     dirty=true;
     for (const [key,value] of Object.entries(items)) inputs.get(key).value=value;
     warehouse.open=true;
@@ -652,13 +656,16 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
     showDraft(items);
     warehouse.querySelector('summary').focus({preventScroll:true});
     warehouse.scrollIntoView({block:'start',behavior:'instant'});
-  },()=>memberId,next=>{ progress=next; updateSubmit(); });
+  },()=>memberId,next=>{ progress=next; updateSubmit(); },()=>{ attachments=[]; });
   function save(items) {
     return run(async ()=>{
-      const { submission }=await request(path,{
-        method:'PUT',headers:{'content-type':'application/json'},
-        body:JSON.stringify({ revision:Object.keys(items).length ? draftRevision : current?.revision ?? 0,items })
-      });
+      const files=Object.keys(items).length ? attachments : [];
+      const data=JSON.stringify({revision:Object.keys(items).length ? draftRevision : current?.revision ?? 0,items});
+      status.textContent=files.length?'Preparing and uploading screenshots…':'Saving counts…';
+      const { submission }=await request(path,files.length
+        ? {method:'PUT',body:await photoForm(files,memberId,data)}
+        : {method:'PUT',headers:{'content-type':'application/json'},body:data});
+      attachments=[];
       storeDraft(null);
       replacing=false;
       compare.hidden=true;
@@ -692,10 +699,10 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
     }
     showDraft();
   });
-  find('[data-reset]').onclick=()=>{ dirty=false; if (progress) progress.applied=false; replacing=false; compare.hidden=true; restore(); storeDraft(null); draftRevision=current?.revision ?? 0; status.textContent='Draft cleared.'; };
+  find('[data-reset]').onclick=()=>{ attachments=[]; dirty=false; if (progress) progress.applied=false; replacing=false; compare.hidden=true; restore(); storeDraft(null); draftRevision=current?.revision ?? 0; status.textContent='Draft cleared.'; };
   find('[data-view]').onclick=()=>load(true);
   find('[data-clear]').onclick=()=>{
-    if (window.confirm('Clear all submitted warehouse counts?')) void save({});
+    if (window.confirm('Clear all submitted warehouse counts and screenshots?')) void save({});
   };
   warehouse.addEventListener('toggle',()=>{
     if (warehouse.open && form.hidden) void load();

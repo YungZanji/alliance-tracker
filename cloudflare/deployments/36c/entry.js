@@ -1,3 +1,4 @@
+import {cleanupPhotos} from './warehouse-photos.mjs';
 import {withPages,manageAccess,readArchive} from './page-access.mjs';
 import {isOwner} from './duel-rules.mjs';
 import {listPolls,pollDetail} from './src/scoring-entry-v139.js';
@@ -164,6 +165,7 @@ const scoreReads = new Set(['/api/duel', '/api/duel-context', '/api/state-ruler'
 const isOverload = error => String(error?.message ?? error).includes('D1 DB is overloaded');
 
 export default {
+  async scheduled(event,env) { await cleanupPhotos(env); },
   async fetch(request, env, ctx) {
     if (request.method !== 'GET' || !scoreReads.has(new URL(request.url).pathname)) {
       return tracker.fetch(request, env, ctx);

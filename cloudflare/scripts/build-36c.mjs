@@ -271,7 +271,8 @@ fs.writeFileSync(appPath, "import {hasPage,pageLabels,isOwner} from './duel-rule
 
 {
   fs.copyFileSync(path.join(root,'deployments/36c/warehouse-api.mjs'),path.join(out,'warehouse-api.mjs'));
-  const calculatorFiles = [
+  fs.copyFileSync(path.join(root,'deployments/36c/warehouse-photos.mjs'),path.join(out,'warehouse-photos.mjs'));
+  const calculatorFiles = ['warehouse-gallery.mjs',
     'duel-calculator.mjs', 'duel-calculator-rules.mjs',
     'warehouse-catalog.mjs', 'warehouse-icons.mjs', 'warehouse-submissions.mjs',
     'warehouse-import.mjs', 'warehouse-grid.mjs', 'warehouse-reference.json', 'warehouse-reference.webp',
@@ -496,7 +497,8 @@ fs.writeFileSync(path.join(out, 'wrangler.jsonc'), JSON.stringify({
   keep_vars: true, workers_dev: !local,
   assets: { directory: './public', binding: 'ASSETS', not_found_handling: 'single-page-application', run_worker_first: true },
   d1_databases: [{ binding: 'DB', database_name: local ? 'alliance-tracker-36c-local' : profile.databaseName, database_id: databaseId, migrations_dir: './migrations' }],
-  triggers: { crons: [] },
+  r2_buckets: [{binding:'PHOTOS',bucket_name:local?'tracker-36c-warehouse-local':'tracker-36c-warehouse-private'}],
+  triggers: { crons: local?[]:['17 * * * *'] },
   vars: { APP_NAME: '36C Alliance Tracker', PRIMARY_ALLIANCE_ABBR: '36C', PROFILE_ID: profile.profileId, PRIMARY_STATE: '261', ...(local ? { LOCAL_36C_DEV: '1' } : {}) },
   observability: { enabled: !local }
 }, null, 2));

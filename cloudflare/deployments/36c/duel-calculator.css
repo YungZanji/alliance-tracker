@@ -289,3 +289,15 @@
 @media(min-width:721px){
  .stock-tools > .select,.stock-tools > .btn,.stock-tools > .input {flex:1 1 150px;width:auto;min-width:0}
 }
+
+.warehouse-member-actions button:nth-child(3){grid-column:1/-1}
+.stock-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(115px,100%),1fr));gap:10px}
+.stock-gallery>button{background:var(--card);color:var(--blue-2);border:1px solid var(--line);border-radius:12px;padding:6px;cursor:pointer}
+.stock-gallery img{display:block;width:100%;border-radius:7px;margin-bottom:5px}
+.stock-lightbox[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;width:min(94vw,840px);height:94dvh;max-height:94dvh;padding:10px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:16px}
+.stock-lightbox::backdrop{background:#000c}
+.stock-lightbox>div{overflow:auto;min-width:0;background:#101210}
+.stock-lightbox img{margin:auto;height:100%;object-fit:contain;cursor:zoom-in}
+.stock-lightbox img.large{height:auto;width:max(100%,900px);max-width:none;cursor:zoom-out}
+.stock-lightbox :is(header,footer){display:flex;justify-content:space-between;align-items:center;gap:4px;padding:6px 0;overflow-wrap:anywhere}
+.stock-lightbox .btn{padding-inline:8px;min-height:44px}

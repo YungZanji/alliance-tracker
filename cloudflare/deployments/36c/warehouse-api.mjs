@@ -1,3 +1,4 @@
+import {packPhotos,readPhoto,cleanupPhotos} from './warehouse-photos.mjs';
 import {hasPage} from './duel-rules.mjs';
 import { warehouseItems } from './public/warehouse-catalog.mjs';
 import { duelDays } from './public/duel-calculator-rules.mjs';
@@ -25,6 +26,10 @@ export async function handleWarehouse(request, env, ctx, tracker) {
   if (leader) {
     if (!hasPage(user,'warehouses')) return fail('Warehouse access is required.', 403);
     if (request.method !== 'GET') return fail('Method not allowed.', 405);
+    if(url.searchParams.has('photo')){
+      if(!url.searchParams.get('member') || !/^\d+$/.test(url.searchParams.get('revision')) || !/^[0-9]$/.test(url.searchParams.get('photo'))) return fail('Invalid screenshot.',400);
+      return readPhoto(env,url.searchParams);
+    }
     const member=url.searchParams.get('member');
     if (member !== null) {
       const before=Number(url.searchParams.get('before') ?? Number.MAX_SAFE_INTEGER);
@@ -39,13 +44,13 @@ export async function handleWarehouse(request, env, ctx, tracker) {
       return response({ history:results.slice(0,20).map(serialize),next:results.length>20 ? results[19].revision : null });
     }
     const { results } = await env.DB.prepare(`
-      SELECT p.public_id,p.current_name,w.revision,w.updated_at,w.items_json,
+      SELECT p.public_id,p.current_name,w.revision,w.updated_at,w.items_json,json_array_length(w.photo_index) AS photos,
         json_patch(${defaultBonuses},COALESCE(b.bonuses_json,'{}')) AS bonuses_json
       FROM warehouse_submissions w JOIN players p ON p.uid=w.uid
       LEFT JOIN duel_calculator_bonuses b ON b.uid=w.uid
       ORDER BY w.updated_at DESC,p.current_name
     `).all();
-    return response({ submissions:results.map(row=>({ memberId:row.public_id,name:row.current_name,...serialize(row),bonuses:JSON.parse(row.bonuses_json ?? '{}') })) });
+    return response({ submissions:results.map(row=>({ photos:row.photos,memberId:row.public_id,name:row.current_name,...serialize(row),bonuses:JSON.parse(row.bonuses_json ?? '{}') })) });
   }
   const player = user?.publicId && await env.DB.prepare('SELECT uid FROM players WHERE public_id=?').bind(user.publicId).first();
   if (!player) return fail('A member account is required.', 403);
@@ -56,8 +61,19 @@ export async function handleWarehouse(request, env, ctx, tracker) {
   }
   if (request.method !== 'PUT') return fail('Method not allowed.', 405);
   if (request.headers.get('origin') !== url.origin) return fail('Request is not allowed.', 403);
-  if (!request.headers.get('content-type')?.startsWith('application/json')) return fail('Use JSON.', 415);
-  const raw = await request.text();
+  let raw,pack;
+  const type=request.headers.get('content-type')||'';
+  if(type.startsWith('multipart/form-data')){
+    if(Number(request.headers.get('content-length'))>6100000) return fail('Screenshots too large.',413);
+    try {
+      const form=await request.formData();
+      if(form.get('member')!==user.publicId) return fail('Account changed. Reload first.',403);
+      raw=form.get('submission');
+      pack=await packPhotos(form.getAll('photo'));
+      if(typeof raw!=='string') throw Error();
+    } catch { return fail('Use up to ten compressed warehouse screenshots.',400); }
+  } else if(type.startsWith('application/json')) raw=await request.text();
+  else return fail('Invalid submission format.',415);
   if (raw.length > 4096) return fail('Submission is too large.', 413);
   let body;
   try { body = JSON.parse(raw); }
@@ -68,13 +84,22 @@ export async function handleWarehouse(request, env, ctx, tracker) {
         !Number.isSafeInteger(count) || count < 0 || count > 1_000_000_000)) {
     return fail('Enter whole quantities from 0 to 1 billion.', 400);
   }
+  if(pack){
+    if(!Object.keys(body.items).length) return fail('Screenshots require warehouse counts.',400);
+    // Reserve cleanup before upload. The successful revision atomically cancels it.
+    await env.DB.prepare('INSERT INTO warehouse_photo_cleanup VALUES(?,unixepoch()+3600)').bind(pack.key).run();
+    try { await env.PHOTOS.put(pack.key,pack.blob); }
+    catch { return fail('Screenshot upload failed. Your previous submission is unchanged. Retry.',503); }
+  }
   const saved = await env.DB.prepare(`
-    INSERT INTO warehouse_submissions(uid,revision,updated_at,items_json)
-    SELECT ?,1,?,? WHERE ?=0 OR EXISTS (SELECT 1 FROM warehouse_submissions WHERE uid=?)
-    ON CONFLICT(uid) DO UPDATE SET revision=revision+1,updated_at=excluded.updated_at,items_json=excluded.items_json
+    INSERT INTO warehouse_submissions(uid,revision,updated_at,items_json,photo_key,photo_index)
+    SELECT ?,1,?,?,?,? WHERE ?=0 OR EXISTS (SELECT 1 FROM warehouse_submissions WHERE uid=?)
+    ON CONFLICT(uid) DO UPDATE SET revision=revision+1,updated_at=excluded.updated_at,items_json=excluded.items_json,photo_key=excluded.photo_key,photo_index=excluded.photo_index
     WHERE warehouse_submissions.revision=?
     RETURNING revision,updated_at,items_json
-  `).bind(player.uid,new Date().toISOString(),JSON.stringify(body.items),body.revision,player.uid,body.revision).first();
+  `).bind(player.uid,new Date().toISOString(),JSON.stringify(body.items),pack?.key??null,JSON.stringify(pack?.index??[]),body.revision,player.uid,body.revision).first();
+  if (!saved && pack) await env.DB.prepare('UPDATE warehouse_photo_cleanup SET due=0 WHERE object_key=?').bind(pack.key).run();
+  ctx.waitUntil(cleanupPhotos(env).catch(()=>console.warn('Warehouse cleanup deferred')));
   if (!saved) return fail('Your warehouse changed in another tab. Reload the saved version before updating.', 409);
   return response({ submission: serialize(saved) });
 }

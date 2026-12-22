@@ -7,9 +7,9 @@ const supportedImage = file => imageTypes.has(file.type) ||
 const maxCount = 1_000_000_000;
 const usesPackSize = key => key==='fuel' || key.endsWith('-minutes');
 
-export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onProgress=()=>{}) {
+export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onProgress=()=>{},onSelectionChange=()=>{}) {
   host.innerHTML = '<details class="panel duel-calc-import warehouse-import" open><summary>Import warehouse screenshots</summary>' +
-    '<p class="muted">Add up to 10 screenshots. Keep each item fully visible in at least one. Images stay on this device.</p>' +
+    '<p class="muted">Add up to 10 screenshots. Keep each item fully visible in at least one. Scanning stays on this device. Submitting a scan shares compressed screenshots with members who have Warehouses access. Only the latest submission is kept.</p>' +
     '<div class="warehouse-scan-actions"><label class="warehouse-file-picker">Screenshot files <input class="input" type="file" multiple accept="image/png,image/jpeg,image/webp"></label>' +
     '<button type="button" class="btn btn-primary" data-scan>Scan screenshots</button></div>' +
     '<progress class="warehouse-progress" max="100" aria-label="Screenshot scan progress" hidden></progress><p role="status"></p>' +
@@ -208,6 +208,7 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
   let photos=[];
   function choose(files) {
     reset();
+    onSelectionChange();
     photos=files;
     thumbnails.replaceChildren();
     photos.slice(0,10).forEach((file,i)=>{
@@ -360,7 +361,7 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
     apply.disabled=true;
     reportProgress();
     try {
-      await applyDraft(totals);
+      await applyDraft(totals,photos.slice());
       applied=true;
       host.firstElementChild.open=false;
       for (const fingerprint of confirmedFingerprints) {
