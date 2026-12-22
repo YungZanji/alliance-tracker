@@ -114,11 +114,47 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
     progress.removeAttribute('value');
   }
 
-  function showIssue(row,message) {
-    row.closest('details').open=true;
-    const issue=row.querySelector('[data-issue]');
-    issue.textContent=message;
-    issue.scrollIntoView({block:'center'});
+  let activeIssues=[];
+  function clearIssues() {
+    for (const issue of activeIssues) issue.textContent='';
+    activeIssues=[];
+    applyStatus.textContent='';
+  }
+  function showIssue(row,message,otherRow=null) {
+    clearIssues();
+    const dialog=document.createElement('dialog');
+    dialog.className='stock-dialog';
+    dialog.setAttribute('aria-label','Check your warehouse');
+    const heading=document.createElement('h3');
+    heading.textContent='Check your warehouse';
+    const description=document.createElement('p');
+    description.textContent=message;
+    dialog.append(heading,description);
+    let target=row;
+    for (const tile of otherRow ? [row,otherRow] : [row]) {
+      if (tile) {
+        const issue=tile.querySelector('[data-issue]');
+        issue.textContent=message;
+        activeIssues.push(issue);
+      } else applyStatus.textContent=message;
+      const button=document.createElement('button');
+      button.type='button';
+      button.className=tile===row ? 'btn btn-primary' : 'btn';
+      button.textContent=otherRow ? 'Review count '+tile.querySelector('input').value :
+        tile ? 'Review tile' : 'Back to review';
+      button.onclick=()=>{ target=tile; dialog.close(); };
+      dialog.append(button);
+    }
+    host.append(dialog);
+    dialog.onclose=()=>{
+      dialog.remove();
+      if (!target?.isConnected) return;
+      host.firstElementChild.open=true;
+      target.closest('details').open=true;
+      target.querySelector('.warehouse-confirm').focus({preventScroll:true});
+      target.scrollIntoView({block:'center'});
+    };
+    dialog.showModal();
   }
 
   function previewRow(result, fingerprint=null) {
@@ -139,8 +175,7 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
     confirm.type='button';
     confirm.className='btn warehouse-confirm';
     function setConfirmed(value) {
-      issue.textContent='';
-      applyStatus.textContent='';
+      clearIssues();
       selected=value;
       confirm.setAttribute('aria-pressed',String(value));
       confirm.textContent=value ? '✓ Confirmed' : 'Confirm tile';
@@ -315,8 +350,7 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
   apply.onclick=async () => {
     if (review.querySelector('[aria-pressed="false"]') &&
         !window.confirm('Continue without the unconfirmed review tiles? Their quantities will be excluded.')) return;
-    applyStatus.textContent='';
-    for (const {row} of edits) row.querySelector('[data-issue]').textContent='';
+    clearIssues();
     const totals={};
     const seen=new Map();
     const confirmedFingerprints=[];
@@ -327,12 +361,14 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
       const units=usesPackSize(key) ? length.valueAsNumber : 1;
       if (!key || !Number.isSafeInteger(count) || !quantity.checkValidity() ||
           !Number.isSafeInteger(units) || units<1 || units>7200 || count*units>maxCount) {
-        applyStatus.textContent='Complete each selected tile with a valid item, count, and any required duration or fuel amount.';
-        showIssue(row,applyStatus.textContent);
+        showIssue(row,'Complete each selected tile with a valid item, count, and any required duration or fuel amount.');
         return;
       }
       const icons=warehouseIcons[key];
-      const variant=matchedKey===key && file ? file : icons?.length===1 ? icons[0] : null;
+      // The catalog artwork for Awakening Badges is universal. A manually
+      // assigned portrait has no known variant and must keep its own stack.
+      const variant=matchedKey===key && file ? file :
+        key!=='awakening-badges' && icons?.length===1 ? icons[0] : null;
       // Distinct portraits can share a template and count. The scanner
       // already checks screenshot overlap before these rows reach Apply.
       const portrait=/^(?:orange|purple|blue)-fragments$/.test(key) ||
@@ -341,26 +377,26 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
         usesPackSize(key) ? JSON.stringify([key,units]) :
         variant ? JSON.stringify([key,variant,units]) : row;
       if (seen.has(identity)) {
-        if (seen.get(identity)!==count) {
-          applyStatus.textContent='Two confirmed tiles for '+warehouseItems[key].label+' show different counts ('+seen.get(identity)+' and '+count+'). Keep only the latest one confirmed.';
-          showIssue(row,applyStatus.textContent);
+        const previous=seen.get(identity);
+        if (previous.count!==count) {
+          showIssue(row,warehouseItems[key].label+' has two different counts ('+previous.count+' and '+count+
+            '). Tap Confirmed on the older tile to exclude it, then continue.',previous.row);
           return;
         }
         continue;
       }
-      seen.set(identity,count);
+      seen.set(identity,{count,row});
       totals[key]=(totals[key] ?? 0)+count*units;
       if (fingerprint && matchedKey===key && originalCount===count && originalUnits===units) {
         confirmedFingerprints.push(fingerprint);
       }
       if (totals[key]>maxCount) {
-        applyStatus.textContent='The total for '+warehouseItems[key].label+' is too large.';
-        showIssue(row,applyStatus.textContent);
+        showIssue(row,'The total for '+warehouseItems[key].label+' is too large.');
         return;
       }
     }
     if (!seen.size) {
-      applyStatus.textContent='Confirm at least one tile to apply.';
+      showIssue(null,'Confirm at least one tile to apply.');
       return;
     }
     apply.disabled=true;
@@ -375,7 +411,10 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
       }
       if (confirmedFingerprints.length) saveConfirmations();
       applyStatus.textContent='Applied '+Object.keys(totals).length+' counts to My warehouse.';
-    } catch (error) { applyStatus.textContent=error.message; }
+    } catch (error) {
+      applyStatus.textContent=error.message;
+      if (error.message!=='Draft unchanged.') showIssue(null,error.message);
+    }
     finally { apply.disabled=false; reportProgress(); }
   };
   return () => {

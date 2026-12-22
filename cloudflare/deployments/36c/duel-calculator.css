@@ -274,6 +274,7 @@
 .stock-grid li:has(.expanded) {grid-column:span 2}
 .stock-dialog {background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:18px;padding:20px;width:min(92vw,420px);max-height:85dvh}
 .stock-dialog::backdrop {background:#000a}
+.warehouse-import + .stock-dialog {box-sizing:border-box;overflow-wrap:anywhere;overflow-y:auto}
 .stock-dialog > button {display:block;margin-top:10px;width:100%}
 .stock-dialog input {font-size:18px;width:100%}
 .stock-dialog output {display:block;margin:8px 0;color:var(--muted)}
