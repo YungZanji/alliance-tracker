@@ -402,6 +402,50 @@ function trimAboveBaseline(pixels,width,height) {
   }
 }
 
+// A 5 has a flat top, an open upper right and an open lower left.
+// A 9 has an enclosed upper loop. Check ink directly, independently of OCR.
+function leadingFive(crop) {
+  const {width,height}=crop;
+  const pixels=crop.getContext('2d').getImageData(0,0,width,height).data;
+  const ink=(x,y)=>pixels[4*(y*width+x)]===0;
+  const runs=[];
+  for(let x=0;x<width;x++){
+    let top=height,bottom=-1,count=0;
+    for(let y=0;y<height;y++) if(ink(x,y)){
+      top=Math.min(top,y);
+      bottom=y;
+      count++;
+    }
+    if(count<4) continue;
+    const last=runs.at(-1);
+    if(!last || x>last.right+1) runs.push({left:x,right:x,top,bottom});
+    else {
+      last.right=x;
+      last.top=Math.min(last.top,top);
+      last.bottom=Math.max(last.bottom,bottom);
+    }
+  }
+  // Require four intact digits separated after the first by a small comma.
+  if(runs.length!==5) return false;
+  const [first,comma,...suffix]=runs;
+  const w=first.right-first.left+1,h=first.bottom-first.top+1;
+  if(w<20 || h<35 || first.left<=12 || comma.top<first.top+.62*h ||
+      comma.right-comma.left>w*.55 || suffix.some(r=>Math.abs(r.top-first.top)>4 ||
+        Math.abs(r.bottom-first.bottom)>4)) return false;
+  function density(x1,x2,y1,y2){
+    let black=0,total=0;
+    for(let y=Math.floor(h*y1);y<h*y2;y++)
+      for(let x=Math.floor(w*x1);x<w*x2;x++){
+        if(ink(first.left+x,first.top+y)) black++;
+        total++;
+      }
+    return black/total;
+  }
+  return density(.12,.88,.04,.12)>.85 && density(.06,.26,.21,.32)>.85 &&
+    density(.63,.97,.21,.32)<.08 && density(.15,.79,.38,.44)>.75 &&
+    density(.05,.37,.56,.65)<.1 && density(.76,.94,.56,.65)>.8;
+}
+
 async function readLabel(worker,image,tile,topLabel,parse) {
   const whitelist=topLabel ? '0123456789LVlvhHmdD' : '0123456789,.KkMmBb';
   const passes=[
@@ -445,6 +489,15 @@ async function readLabel(worker,image,tile,topLabel,parse) {
     }
   }
   const candidates=[...readings.values()].sort((a,b)=>b.votes-a.votes);
+  if (!topLabel && !small && candidates.length===2) {
+    const five=candidates.find(r=>/^5[0-9]{3}$/.test(String(r.value.count)));
+    const nine=candidates.find(r=>r.value.count===five?.value.count+4000);
+    if(five && nine && five.confidence>=75 && nine.confidence>=70 &&
+        !five.value.approximate && !nine.value.approximate &&
+        [175,210].every(t=>leadingFive(textCrop(image,tile,false,t,false)))) {
+      return {value:five.value,agreed:true};
+    }
+  }
   // Narrow crops can lose the leading digit of an abbreviated count.
   // Only accept a repeated wide reading already seen by the first pass.
   if (small && !topLabel && candidates.filter(c=>c.value.approximate).length>1) {
