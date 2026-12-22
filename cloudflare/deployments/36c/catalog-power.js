@@ -83,7 +83,13 @@ export async function handleLeague(request,env,ctx,portal) {
         AND captured_at>=? AND captured_at=(SELECT MAX(captured_at) FROM duel_league_total
           WHERE cycle_id=? AND cycle_week=4 AND alliance_abbr='36C')
       ORDER BY position`).bind(league.cycleId,new Date(Date.parse(league.capturedAt)-300000).toISOString(),league.cycleId).all()).results : [];
-    return reply({...league,cycles:cycles.map(r=>r.cycle_id),matches,standings});
+    const {results:weekCatalog}=await env.DB.prepare(`
+      SELECT w.cycle_id AS cycle,w.cycle_week AS week,m.duel_group AS leagueGroup,m.opponent_abbr AS opponent
+      FROM (SELECT cycle_id,cycle_week FROM duel_matchups
+        UNION SELECT DISTINCT cycle_id,cycle_week FROM duel_weekly) w
+      LEFT JOIN duel_matchups m USING(cycle_id,cycle_week)
+      ORDER BY w.cycle_id DESC,w.cycle_week DESC`).all();
+    return reply({...league,weekCatalog,cycles:cycles.map(r=>r.cycle_id),matches,standings});
 
   }catch{return reply({ok:false,error:'League capture could not be loaded.'},502);}
 }

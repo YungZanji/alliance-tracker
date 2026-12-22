@@ -1,3 +1,4 @@
+import {leaguePrefix} from './duel-rules.mjs';
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const OWN = '0beb659cf5274a96952d91401ae41698';
 export function opponentStages(teams) {
@@ -29,6 +30,10 @@ export function cardState(team,week,ownHistory,currentId) {
  if(team.alliance_id===currentId)return {kind:'current',label:'⚔ Current opponent'};
  if(titleStatus(team,week)==='eliminated')return {kind:'out',label:'× Eliminated'};
  return {kind:'contender',label:'◆ Potential opponent'};
+}
+export function leagueTitle(league,id) {
+  const group=league?.weekCatalog?.find(w=>w.cycle===id && w.leagueGroup)?.leagueGroup;
+  return leaguePrefix(group || (league?.cycleId===id ? league.group : null))+leagueDates(id);
 }
 export function leagueDates(start) {
   const date=new Date(start+'T00:00:00Z');
@@ -75,7 +80,7 @@ function leagueHistory(league,history) {
   const list=league.cycles||[];
   const select=list.length?`<label style="display:grid;gap:6px;margin:14px auto;max-width:390px">League history
     <select class="select" style="width:100%;min-width:0" data-league-cycle>${list.map((id,i)=>
-    `<option value="${escapeHTML(id)}" ${league.cycleId===id?'selected':''}>${i?'':'Latest · '}${escapeHTML(leagueDates(id))}</option>`).join('')}</select></label>`:'';
+    `<option value="${escapeHTML(id)}" ${league.cycleId===id?'selected':''}>${i?'':'Latest · '}${escapeHTML(leagueTitle(league,id))}</option>`).join('')}</select></label>`:'';
   const games=(league.matches||[]).filter(m=>history.length || m.cycle_week!==1).map(m=>{
     const outcome=history[m.cycle_week-1];
     return `<div class="league-result ${outcome===1?'win':outcome===0?'loss':''}" >

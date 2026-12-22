@@ -1,7 +1,7 @@
 const names = ['Tank', 'Build', 'Science', 'Hero', 'Train', 'Enemy Buster'];
 const number = value => value.toLocaleString('en-US');
 
-import {scoreTarget} from './duel-rules.mjs';
+import {scoreTarget,leaguePrefix} from './duel-rules.mjs';
 
 export function targetScoreCell(data, value, index, formatted, available) {
   const rule = data.dayTargets?.[index];
@@ -39,15 +39,15 @@ export async function mountDuelTargets(main, api) {
         </fieldset>
         <fieldset class="duel-settings-group" data-daily-controls>
         <legend>Duel day targets</legend>
-        <p>Enter points. Strict Save triggers ×3 at the cap plus the buffer. A range includes both buffer edges. Low scores stay yellow and never trigger ×3.</p>
+        <p>Enter millions of points. For 12M–15M with a 1.5M buffer, enter 12, 15 and 1.5. Strict Save triggers ×3 at the cap plus the buffer. A range includes both buffer edges. Low scores stay yellow and never trigger ×3.</p>
         <p data-day-override hidden>Week default is Strict Save. Explicit day settings override the bye.</p>
         <button type="button" class="btn" data-save-week>Set all six to 6M Save</button>
-        <p>A push checks ×3 from the latest red score on that weekday. Free days carry it forward. The six-day preset resets caps to 6M and buffers to 1.5M.</p>
+        <p>A push checks ×3 from the highest red score since the last push on that weekday. Free days carry it forward. The six-day preset resets caps to 6M and buffers to 1.5M.</p>
         <div class="target-days">${names.map((name,index)=>`<div class="target-day">
           <label>Day ${index+1} · ${name}<select class="select" aria-label="${name} mode">
           <option value="inherit">Week default</option><option value="normal">Normal / Push</option><option value="minimum">Push minimum</option>
           <option value="save">Strict Save</option><option value="range">Save range</option><option value="free">Free day</option></select></label>
-          ${['minimum','maximum','buffer'].map(key=>`<label hidden>${key}<input class="input" aria-label="${name} ${key} points" data-key="${key}" type="number" min="${key==='buffer'?0:1}" max="1000000000000" step="1" required disabled></label>`).join('')}
+          ${['minimum','maximum','buffer'].map(key=>`<label hidden>${key[0].toUpperCase()+key.slice(1)} (M)<input data-themed-number="1" inputmode="decimal" class="input" aria-label="${name} ${key} in millions" data-key="${key}" type="number" min="${key==='buffer'?0:0.000001}" max="1000000" step="0.000001" required disabled></label>`).join('')}
           <small data-preview></small><small data-duel-result></small></div>`).join('')}</div>
         <button type="submit" value="days" class="btn">Save day targets</button>
         <p role="status" data-days-status></p>
@@ -77,7 +77,7 @@ export async function mountDuelTargets(main, api) {
       status.textContent = 'Sync an Alliance Duel to configure its weeks.';
       return;
     }
-    cycles.forEach(value => cycle.add(new Option(value === cycles[0] ? value + ' · Latest Duel cycle' : value, value)));
+    cycles.forEach(value => cycle.add(new Option(leaguePrefix(weeks.find(w=>w.cycle===value && w.leagueGroup)?.leagueGroup)+value+(value===cycles[0]?' · Latest':''),value)));
     const rules = new Map();
     const dayDrafts = new Map();
     const byeDrafts = new Map();
@@ -90,7 +90,8 @@ export async function mountDuelTargets(main, api) {
     }
     const resultsByDay = new Map(results.map(result => [result.cycle + '/' + result.week + '/' + result.day, result]));
     const capturesByDay = new Map(captures.map(capture => [capture.cycle + '/' + capture.week + '/' + capture.day, capture.players]));
-    const readDays = () => rows.map(row => ({ mode: row.mode.value, minimum: row.minimum.valueAsNumber, maximum:row.maximum.valueAsNumber, tolerance:row.tolerance.valueAsNumber }));
+    const points = input => Math.round(input.valueAsNumber * 1e6);
+    const readDays = () => rows.map(row => ({ mode: row.mode.value, minimum: points(row.minimum), maximum:points(row.maximum), tolerance:points(row.tolerance) }));
     function rememberDays() {
       dayDrafts.set(weekKey(), readDays());
       daysStatus.textContent = 'Unsaved day targets.';
@@ -105,10 +106,10 @@ export async function mountDuelTargets(main, api) {
       const mode = row.mode.value;
       for (const input of [row.minimum,row.maximum,row.tolerance]) {
         input.disabled = !(input===row.minimum ? ['minimum','range'] : ['save','range']).includes(mode);
-        input.parentElement.hidden = input.disabled;
+        input.closest("label").hidden = input.disabled;
       }
-      const max = row.maximum.valueAsNumber, buffer = row.tolerance.valueAsNumber;
-      row.maximum.setCustomValidity(mode==='range' && max < row.minimum.valueAsNumber ? 'Maximum must be at least the minimum.' : '');
+      const max = points(row.maximum), buffer = points(row.tolerance);
+      row.maximum.setCustomValidity(mode==='range' && max < points(row.minimum) ? 'Maximum must be at least the minimum.' : '');
       row.preview.textContent = !row.maximum.disabled && Number.isFinite(max+buffer)
         ? '×3 '+(mode==='range'||!buffer?'above ':'at ')+number(max+buffer) : '';
     }
@@ -128,9 +129,9 @@ export async function mountDuelTargets(main, api) {
       rows.forEach((row, index) => {
         const target = (dayDrafts.get(weekKey()) || rules.get(weekKey()))?.[index];
         row.mode.value = target?.mode || 'inherit';
-        row.minimum.value = target?.minimum || '';
-        row.maximum.value = target?.maximum ?? 6000000;
-        row.tolerance.value = target?.tolerance ?? 1500000;
+        row.minimum.value = target?.minimum ? target.minimum/1e6 : '';
+        row.maximum.value = (target?.maximum ?? 6000000)/1e6;
+        row.tolerance.value = (target?.tolerance ?? 1500000)/1e6;
         updateInput(row);
         const dayKey = weekKey() + '/' + (index + 1);
         const result = resultsByDay.get(dayKey);
@@ -164,7 +165,7 @@ export async function mountDuelTargets(main, api) {
       for (const input of [row.minimum,row.maximum,row.tolerance]) input.addEventListener('input', () => { updateInput(row); rememberDays(); });
     });
     form.querySelector('[data-save-week]').addEventListener('click', () => {
-      rows.forEach(row => { row.mode.value = 'save'; row.maximum.value=6000000; row.tolerance.value=1500000; updateInput(row); });
+      rows.forEach(row => { row.mode.value = 'save'; row.maximum.value=6; row.tolerance.value=1.5; updateInput(row); });
       rememberDays();
     });
     form.addEventListener('submit', async event => {

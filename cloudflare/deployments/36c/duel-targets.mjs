@@ -2,7 +2,7 @@ import { rosterResponse } from './roster-access.mjs';
 
 const events = ['alliance_duel', 'state_ruler', 'glory_war'];
 
-import { canReviewDuel, effectiveRules, historyFor, evaluate, validRule, scoreTarget } from './duel-rules.mjs';
+import { trackedWeek, canReviewDuel, effectiveRules, historyFor, evaluate, validRule, scoreTarget } from './duel-rules.mjs';
 
 const selectTargets = 'SELECT cycle_id AS cycle, cycle_week AS week, day_index AS day, mode, minimum, maximum, tolerance FROM duel_day_targets';
 
@@ -28,6 +28,7 @@ export async function addDuelTargets(response, env, review=false) {
   ]);
   const rules = effectiveRules(targets.results,byes.results,cycle,week);
   if (!review) return rosterResponse({...data, dayTargets:rules});
+  if (!trackedWeek(cycle,week)) return rosterResponse({error:"Accountability starts with VaLK."},400);
   const history = historyFor(targets.results,byes.results,cycle,week);
   const prior = new Map();
   const scores = source.prepare(`SELECT public_id AS id, d.score, d.name_at_capture AS name
@@ -42,7 +43,7 @@ export async function addDuelTargets(response, env, review=false) {
     const {cycle,week,day} = history[i];
     for (const {id,name,score} of results) {
       const key = id+'/'+day;
-      if (!prior.has(key) && scoreTarget(history[i],score)[0]==='red') prior.set(key,{id,cycle,week,day,name,score});
+      if (score > (prior.get(key)?.score ?? 0) && scoreTarget(history[i],score)[0]==='red') prior.set(key,{id,cycle,week,day,name,score});
     }
   });
   for (const row of data.players) {
@@ -76,7 +77,7 @@ export async function adminDuelTargets(request, env, ctx, portal) {
   if (request.method === 'GET') {
     const source = env.SNAPSHOT_DB || env.DB;
     const catalog = await source.prepare(`
-      SELECT w.cycle_id AS cycle, w.cycle_week AS week,
+      SELECT w.cycle_id AS cycle, w.cycle_week AS week, m.duel_group AS leagueGroup,
         COALESCE(NULLIF(c.opponent_abbr,''), NULLIF(m.opponent_abbr,''), '') AS opponent
       FROM (
         SELECT DISTINCT cycle_id, cycle_week FROM duel_weekly

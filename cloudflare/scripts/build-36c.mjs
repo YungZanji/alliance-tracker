@@ -58,7 +58,7 @@ for (const dir of ['src', 'public']) {
         .replace("    button.disabled = false;\n    button.textContent = 'Open Alliance Tracker';", "    if (ownerSignIn && uidInput) uidInput.value = '';\n    button.disabled = false;\n    button.textContent = 'Open Alliance Tracker';");
     }
     if (file === 'app-v075.js') {
-      text=text.replace('if (!cycle || !week) return;', 'if (!cycle || !week) return; if (cycle.dataset.opening) { duelEntryPending=false; markDuelResolving(false); return; }');
+      text=text.replace('if (!cycle || !week) return;', 'if (!cycle || !week) return; if (cycle.dataset.opening || cycle.dataset.catalog) { duelEntryPending=false; markDuelResolving(false); return; }');
     }
     if (file === 'app-v062.js') {
       const legacyColoring = '      if (!cell) return;';
@@ -149,38 +149,55 @@ const duelLoad='async function loadDuel() {';
 if (!appText.includes(duelHeader)||!appText.includes(duelLoad)) throw Error('Duel page changed');
 appText=appText.replace("metric('Current duel',", "metric('Latest scored league',").replace(duelHeader,`async function renderDuelPage() {
   try {
-    const [league,dashboard,{leagueDates}]=await Promise.all([api('/api/duel/league').catch(()=>null),ensureDashboard(),import('./duel-league.js')]);
+    const [league,dashboard,{leagueTitle}]=await Promise.all([api('/api/duel/league').catch(()=>null),ensureDashboard(),import('./duel-league.js')]);
     if(location.hash!=='#duel')return;`)
  .replace("document.getElementById('cycle-select').addEventListener",`const cycles=document.getElementById('cycle-select');
     if (!cycles?.isConnected) return;
     cycles.setAttribute('aria-label','Duel League');
-    for(const option of cycles.options) option.textContent=leagueDates(option.value);
+    for(const option of cycles.options) option.textContent=leagueTitle(league,option.value);
     document.getElementById('week-select').setAttribute('aria-label','Week');
     const opening=league?.matches?.find(m=>m.cycle_week===1);
     if (league?.openingAvailable && opening && league.cycleId>(dashboard.cycles?.[0]?.id||'')) {
       cycles.dataset.opening=league.cycleId;
       cycles.dataset.opponent=opening.opponent_abbr+' · State '+opening.opponent_state;
-      cycles.prepend(new Option(leagueDates(league.cycleId),league.cycleId));
+      cycles.prepend(new Option(leagueTitle(league,league.cycleId),league.cycleId));
       cycles.value=league.cycleId;
       state.selectedCycle=league.cycleId;
       state.selectedWeek=1;
       document.getElementById('week-select').value='1';
     }
+    const weeks=document.getElementById('week-select');
+    function populateWeeks(){
+      const entries=(league?.weekCatalog||[]).filter(w=>w.cycle===cycles.value);
+      const available=entries.length ? entries : [1,2,3,4].map(week=>({week}));
+      weeks.replaceChildren(...available.slice().sort((a,b)=>a.week-b.week).map(w=>
+        new Option('Week '+w.week+(w.opponent?' · 36C vs '+w.opponent:''),w.week)));
+      state.selectedWeek=entries.length ? Math.max(...entries.map(w=>w.week)) : 1;
+      weeks.value=String(state.selectedWeek);
+      document.querySelector('#main .page-head h1').textContent='Alliance Duel';
+      document.getElementById('duel-content').innerHTML='<div class="empty">Loading Alliance Duel scores…</div>';
+    }
+    if(league?.weekCatalog?.length){
+      cycles.dataset.catalog='1';
+      cycles.value=state.selectedCycle=cycles.options[0].value;
+      populateWeeks();
+    }
     document.getElementById('cycle-select').addEventListener`)
+ .replace('state.selectedCycle = event.target.value; loadDuel();','state.selectedCycle = event.target.value; populateWeeks(); loadDuel();')
  .replace(duelLoad,duelLoad+`
   const picker=document.getElementById('cycle-select');
   if (picker?.dataset.opening) {
     const pending=state.selectedCycle===picker.dataset.opening;
     const weekPicker=document.getElementById('week-select');
     weekPicker.disabled=pending;
-    for(const option of weekPicker.options)option.textContent='Week '+option.value;
+
     document.querySelector('#main .page-head h1').textContent='Alliance Duel';
     if (pending) {
       state.selectedWeek=1;
       weekPicker.value='1';
       const plan=await api('/api/duel?cycle='+encodeURIComponent(picker.dataset.opening)+'&week=1').catch(()=>null);
       if (!picker.isConnected || state.selectedCycle!==picker.dataset.opening) return;
-      const labels=!plan ? "Day targets unavailable." : (plan.dayTargets||[]).filter(r=>r.label).map(r=>'<span class="duel-result-badge save">D'+r.day+' '+esc(r.label)+'</span>').join(' ');
+      const labels=!plan ? "Day targets unavailable." : (plan.dayTargets||[]).filter(r=>r.label && r.mode!=='free').map(r=>'<span class="duel-result-badge save">D'+r.day+' '+esc(r.label)+'</span>').join(' ');
       document.getElementById('duel-content').innerHTML='<section class="card"><div class="eyebrow">UPCOMING MATCHUP</div><h2>36C vs '+esc(picker.dataset.opponent)+'</h2>'+labels+'<p>Waiting for the first scores. Select the previous league to see its final results.</p></section>';
       return;
     }

@@ -26,7 +26,7 @@ test('same-day only, no stacking or early misses',()=>{
   const push={mode:'minimum',minimum:40e6};
   assert.equal(evaluate(cap,6e6,prior,true).status,'held');
   assert.equal(evaluate({mode:'free'},60e6,prior,true).status,'held');
-  assert.equal(evaluate(cap,8e6,prior,true).target,24e6);
+  assert.equal(evaluate(cap,8e6,prior,true).target,30e6);
   assert.equal(evaluate(push,null,prior,true).status,'pending');
   assert.equal(evaluate(push,20e6,prior,false).status,'pending');
   assert.equal(evaluate(push,20e6,prior,true).status,'missed');
@@ -79,6 +79,16 @@ test('real migration, historical admin edits, bye exceptions, next league and fi
   assert.deepEqual((await load('2026-11-22',4)).dayTargets.map(r=>r.mode),['save','save','save','range','free','normal']);
   assert.equal((await load()).players[0].targets[3].status,undefined);
   assert.equal((await put([...days.slice(0,5),{mode:'minimum',minimum:0}])).status,400);
+  // A later, smaller red score cannot lower the first qualifying push.
+  db.exec(`INSERT INTO duel_daily VALUES
+    ('1','2026-11-22',4,1,20000000,'Former','2026-12-20T03:00:00Z',1797213600000),
+    ('1','2026-12-20',1,1,10000000,'New','2026-12-27T03:00:00Z',1797818400000),
+    ('1','2026-11-22',3,2,40000000,'Former','2026-12-13T03:00:00Z',1796608800000)`);
+  const push=(await load('2026-12-20',2)).players[0].targets;
+  assert.equal(push[0].target,60e6);
+  assert.equal(push[0].prior.week,4);
+  assert.equal(push[1].target,undefined);
+  assert.equal((await load('2026-12-20',3)).players[0].targets[0].target,undefined);
   db.close();
 });
 
@@ -91,4 +101,15 @@ test('live gaps, completed failures and held scores stay separate',()=>{
   assert.deepEqual(entries.map(r=>[r.status,r.gap,r.owed]),[
     ['pending',10e6,true],['missed',1e6,true],['met',0,false],['held',null,true]
   ]);
+});
+
+test('VaLK cutoff and maximum across a run of saves',()=>{
+  const saves=[3,4].map(week=>({...cap,cycle:'2026-11-22',week,day:1}));
+  for (const week of [1,2,3]) saves.push({...cap,cycle:'2026-12-20',week,day:1});
+  assert.deepEqual(historyFor(saves,[],'2026-12-20',4).map(r=>r.week),[3,2,1,4]);
+  const high={score:20e6};
+  assert.equal(evaluate(cap,9e6,high,true).prior,high);
+  assert.equal(evaluate(cap,25e6,high,true).target,75e6);
+  assert.equal(evaluate({mode:'normal'},59999999,high,true).status,'missed');
+  assert.equal(evaluate({mode:'normal'},60e6,high,true).status,'met');
 });

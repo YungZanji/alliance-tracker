@@ -411,3 +411,6 @@ html[data-theme="dark"] .power-tier.intermediate{--tier:#9aceff}
 .review-summary div,.review-days button,.review-row{padding:11px}
 .review-days strong{margin-top:4px}
 }
+
+.target-day input[data-key]{font-variant-numeric:tabular-nums;min-height:44px;padding-inline:10px}
+#cycle-select,#week-select{width:100%;max-width:100%;min-width:0!important}

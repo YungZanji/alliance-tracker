@@ -1,4 +1,4 @@
-import {isSave} from './duel-rules.mjs';
+import {isSave,trackedWeek,leaguePrefix} from './duel-rules.mjs';
 
 const names = ['Tank','Build','Science','Hero','Holistic Growth','Enemy Buster'];
 const fmt = n => n == null ? '—' : n.toLocaleString('en-US');
@@ -21,7 +21,7 @@ const people = rows => new Set(rows.map(r=>r.id)).size;
 const period = w => {
   const start = Date.parse(w.cycle)+7*(w.week-1)*86400000;
   const date = offset => new Date(start+offset*86400000).toLocaleDateString('en-US',{timeZone:'UTC',month:'short',day:'numeric',year:'numeric'});
-  return date(1)+' – '+date(6)+' · W'+w.week+(w.opponent?' · '+w.opponent:'');
+  return leaguePrefix(w.leagueGroup)+date(1)+' – '+date(6)+' · W'+w.week+(w.opponent?' · '+w.opponent:'');
 };
 
 export async function renderAccountability(main,api,esc) {
@@ -41,7 +41,7 @@ export async function renderAccountability(main,api,esc) {
     </select></label><label>Find player<input type="search" class="input" placeholder="Player name" data-search></label>
     <button class="btn" data-all>All six days</button></div>
     <p data-count aria-live="polite"></p><div class="panel" data-list></div>
-    <p class="muted">Each ×3 applies to the next push of the same day type. A save or free day carries it forward. A final miss stays in that week’s record. Missing scores never count as failures.</p></div>`;
+    <p class="muted">Tracking starts with VaLK. The highest red score sets the ×3 minimum for the next push of that day type. A save or free day carries it forward. A final miss stays in that week’s record. Missing scores never count as failures.</p></div>`;
   main.replaceChildren(host);
   const find = sel => host.querySelector(sel);
   const week=find('[data-week]'),filter=find('[data-filter]'),search=find('[data-search]');
@@ -76,7 +76,7 @@ export async function renderAccountability(main,api,esc) {
         const catalog=await api('/api/admin/duel-targets');
         if(token!==version||!host.isConnected)return;
         const previous=week.value;
-        weeks=catalog.weeks;
+        weeks=catalog.weeks.filter(w=>trackedWeek(w.cycle,w.week));
         week.replaceChildren(...weeks.map(w=>new Option(period(w),w.cycle+'/'+w.week)));
         if(!latest && weeks.some(w=>w.cycle+'/'+w.week===previous))week.value=previous;
         if(!weeks.length)throw Error('No Duel weeks have been synced.');

@@ -90,7 +90,7 @@ export function configureMemberAccess(root, out, { invitations, allowDemo }) {
       const outcomeBadge = '      if (badges.children.length)';
       if (!script.includes(outcomeBadge)) throw new Error('Duel outcome badge mount changed.');
       script = script.replace(outcomeBadge, `      const rule = data.dayTargets?.find(target => target.day === day.dayIndex);
-      if (rule?.label) {
+      if (rule?.label && rule.mode !== 'free') {
         const badge = document.createElement('span');
         badge.className = 'duel-result-badge save';
         badge.textContent = rule.label;

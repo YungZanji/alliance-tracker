@@ -1,6 +1,9 @@
 // 36C owner account. A display name or a second admin role alone is insufficient.
 export const canReviewDuel = user => user?.isAdmin === true && user.publicId === '740d86c0694d451ebf9c5520ef4d70a9';
 
+// Begin enforcement on the VaLK Monday, preserving older score history.
+export const trackedWeek = (cycle,week) => Date.parse(cycle) + 7*(week-1)*86400000 >= Date.parse('2026-12-13');
+export const leaguePrefix = group => group ? 'League '+String(group).split('_')[0]+' · ' : '';
 export const isSave = rule => ['save','range'].includes(rule?.mode);
 const points = n => Number.isSafeInteger(n) && n > 0 && n <= 1e12;
 export function validRule(r) {
@@ -47,6 +50,7 @@ export function historyFor(targets, byes, cycle, week) {
       cycle = new Date(Date.parse(cycle) - 28*86400000).toISOString().slice(0,10);
       week = 4;
     }
+    if (!trackedWeek(cycle,week)) break;
     for (const rule of effectiveRules(targets,byes,cycle,week)) {
       if (!open.has(rule.day) || rule.mode === 'free') continue;
       if (isSave(rule)) history.push({...rule,cycle,week});
@@ -61,7 +65,10 @@ export function evaluate(rule, score, prior, complete) {
   const [color,label] = known ? scoreTarget(rule,score) : [];
   const result = {color,label};
   if (known && isSave(rule) && score > rule.maximum) result.over = score - rule.maximum;
-  if (isSave(rule) && color === 'red') return {...result,status:'issued',target:score*3};
+  if (isSave(rule) && color === 'red') {
+    const higher = prior && prior.score > score ? prior : undefined;
+    return {...result,status:'issued',target:(higher?.score ?? score)*3,prior:higher};
+  }
   if (!prior) return result;
   const target = prior.score*3;
   const status = isSave(rule) || rule.mode === 'free' ? 'held'
