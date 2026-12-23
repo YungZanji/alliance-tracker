@@ -496,7 +496,75 @@ const syncInsert="if (!existing) host.insertAdjacentElement('afterbegin', panel)
 if (!ranks.includes(syncInsert)) throw Error('Duel sync label mount changed');
 ranks=ranks.replace(syncInsert,"if (!existing) host.querySelector('.duel-actions')?.append(panel);")
   .replace("panel.className = 'method-box duel-live-context';","panel.className = 'duel-live-context';");
+ranks=ranks.replace('{ allianceRank, overallRank }','{ allianceRank, overallRank, captured:Number(metric==="weekly"?row.weeklyAlliancePosition:row.dayAlliancePositions?.[dayIndex]) }')
+  .replace('const allianceRank = String(rank.allianceRank);',`const allianceRank = String(rank.allianceRank);
+    cell.dataset.captured = rank.captured>0 ? String(rank.captured) : '—';`)
+  .replace('paintStableRanks(table, rankMap);',`paintStableRanks(table, rankMap);
+    const heading=document.getElementById('duel-metric')?.closest('.toolbar');
+    if(heading&&!heading.querySelector('[data-compare-ranks]')){
+      const toggle=document.createElement('button');
+      toggle.type='button';toggle.className='btn';toggle.dataset.compareRanks='';
+      const shown=document.getElementById('duel-content').classList.contains('compare-ranks');
+      toggle.textContent=shown?'Hide captured ranks':'Show captured ranks';
+      toggle.setAttribute('aria-pressed',String(shown));
+      toggle.onclick=()=>{
+        const on=document.getElementById('duel-content').classList.toggle('compare-ranks');
+        toggle.textContent=on?'Hide captured ranks':'Show captured ranks';
+        toggle.setAttribute('aria-pressed',String(on));
+      };
+      heading.append(toggle);
+    }`);
 fs.writeFileSync(ranksPath,ranks);
+
+const outcomesPath=path.join(out,'public/app-v075.js');
+const outcomes=fs.readFileSync(outcomesPath,'utf8');
+if(!outcomes.includes('if (day.opponentScore != null)'))throw Error('36C day totals changed');
+fs.writeFileSync(outcomesPath,outcomes.replace('if (day.opponentScore != null) {',`
+      card.querySelector('.day-spread')?.remove();
+      const ours=day.officialAllianceScore,theirs=day.opponentScore;
+      if(Number.isFinite(ours)&&Number.isFinite(theirs)){
+        const gap=ours-theirs;
+        const spread=document.createElement('small');
+        spread.className='day-spread';
+        spread.textContent=gap===0?'Tied':(gap>0?'Ahead by ':'Behind by ')+format(Math.abs(gap));
+        card.append(spread);
+      }
+      if(day.playerScoresPartial || !day.outcomeKnown){
+        const tag=document.createElement('span');
+        tag.className='duel-result-badge save';
+        tag.textContent=day.playerScoresPartial?'Partial':day.captured||ours!=null?'In progress':'Awaiting scores';
+        badges.append(tag);
+        if(!badges.isConnected)card.querySelector('.day-number')?.after(badges);
+      }
+      if (day.outcomeKnown && day.opponentScore != null) {`));
+const buildId=process.env.GITHUB_SHA?.slice(0,12)||'local';
+fs.copyFileSync(path.join(root,'deployments/36c/release.js'),path.join(out,'public/release.js'));
+fs.writeFileSync(path.join(out,'public/tracker-release.json'),JSON.stringify({build:buildId}));
+fs.writeFileSync(htmlPath,fs.readFileSync(htmlPath,'utf8').replace('<head>','<head>\n<meta name="tracker-build" content="'+buildId+'">'));
+const appSource=fs.readFileSync(appPath,'utf8');
+if(!appSource.includes('  state.route = route;'))throw Error('36C route guard missing');
+fs.writeFileSync(appPath,"import {leavePage} from './release.js';\n"+appSource
+  .replace("state.user && navigate(location.hash.slice(1) || initialRoute(), false)", "state.user && state.route !== initialRoute() && navigate(initialRoute(), false)")
+  .replace('  state.route = route;', '  if(!leavePage(state.route,route,state.user))return;\n  state.route = route;')
+  .replace('function pageError(err) {', `function pageError(err) {
+    queueMicrotask(()=>{
+      const error=document.querySelector('#main .card.empty');
+      if (!error)return;
+      const retry=document.createElement('button');
+      retry.type='button';retry.className='btn';retry.textContent='Retry';
+      retry.onclick=()=>navigate(state.route,false);
+      error.append(retry);
+    });`)
+  .replace('Choose a day to rank the table by that day, or use Weekly total.', 'Ranks use recorded points. Compare captured alliance positions where available. Contribution is scored separately.')
+  .replace('async function api(url, options = {}) {',`const inflight=new Map();
+function api(url,options={}) {
+  // Coalesce concurrent identical reads only within one signed-in navigation.
+  if(Object.keys(options).length||!state.user||!/^\\/api\\/(duel|dashboard|power)(?:\\?|$)/.test(url))return apiFetch(url,options);
+  const key=JSON.stringify([state.user.publicId,state.navigation,url]);
+  if(!inflight.has(key))inflight.set(key,apiFetch(url,options).finally(()=>inflight.delete(key)));
+  return inflight.get(key).then(data=>structuredClone(data));
+}
+async function apiFetch(url, options = {}) {`));
 
 fs.writeFileSync(path.join(out, 'wrangler.jsonc'), JSON.stringify({
   name: local ? 'alliance-tracker-36c-local' : profile.workerName, main: './entry.js',

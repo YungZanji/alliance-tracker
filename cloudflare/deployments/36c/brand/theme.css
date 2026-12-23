@@ -435,3 +435,15 @@ html[data-theme="dark"] .power-tier.intermediate{--tier:#9aceff}
 @media(max-width:640px){.access-row{grid-template-columns:1fr}.access-row label{border-radius:12px}}
 .duel-review .review-row small.review-red{color:#ff9996}
 .duel-review .review-row small.review-yellow{color:#e8c37c}
+
+.review-exception,.release-note {background:var(--card,#191d18);color:var(--ink,#edeade);border:1px solid var(--line,#474537);border-radius:16px;padding:18px;max-width:min(92vw,440px);overflow-wrap:anywhere}
+.review-exception::backdrop {background:#000a}
+.review-exception label {display:grid;gap:6px;margin:12px 0}
+.review-exception :is(input,select) {width:100%;min-width:0;font-size:16px}
+.review-row [data-manage] {min-height:42px}
+.review-row small {overflow-wrap:anywhere}
+.release-note {position:fixed;bottom:calc(90px + env(safe-area-inset-bottom));right:4vw;z-index:1000;box-shadow:0 10px 38px #0008}
+.release-note button {margin-left:6px}
+
+.compare-ranks .rank-cell[data-captured]::after {content:'Game ' attr(data-captured);display:block;font-size:.76rem;white-space:nowrap;color:var(--muted)}
+.review-row:has([data-manage])>div:last-child {grid-column:1/-1}

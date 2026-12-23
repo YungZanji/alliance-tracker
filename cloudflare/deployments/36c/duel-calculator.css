@@ -311,3 +311,31 @@
   .scan-guide li{display:grid;grid-template-columns:7rem 1fr}
   .scan-guide strong{text-align:center}
 }
+
+.scan-tools,.scan-tools [data-coverage],.stock-summary {display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.scan-tools textarea {display:block;width:100%;font-size:16px;background:var(--card);color:inherit;border:1px solid var(--line);border-radius:8px;padding:8px}
+.scan-tools details {min-width:0;max-width:100%;overflow-wrap:anywhere}
+.stock-label {display:inline-block;font-size:.78rem;font-weight:700;background:#c99b4220;color:var(--gold-text,#e6c98e);border-radius:16px;padding:4px 9px;vertical-align:middle}
+.stock-label.current {color:#96dcaa;background:#39986829}
+.stock-label.outdated {color:#ffa39d;background:#d0525226}
+.stock-label.missing {color:var(--muted);background:#9992}
+.stock-summary {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(138px,100%),1fr));align-items:stretch}
+.stock-summary>div {background:#8881;color:var(--muted);padding:12px;border-radius:12px;border:1px solid var(--line);font-size:.84rem}
+.stock-summary strong {display:block;color:var(--text);font-size:1.1rem;overflow-wrap:anywhere;margin-top:5px}
+.warehouse-member-detail select {max-width:100%}
+.warehouse-scan-row .tile-summary {display:none}
+[data-review].compact .warehouse-scan-row:not(.editing) {grid-template-columns:48px minmax(0,1fr);align-items:center}
+[data-review].compact .warehouse-scan-row:not(.editing)>div {display:none}
+[data-review].compact .warehouse-scan-row:not(.editing)>.tile-summary {display:block;text-align:left;white-space:normal;min-height:44px}
+.scan-tools [hidden] {display:none!important}
+.stock-overview {margin:.5rem 0 1rem}
+.stock-overview summary {color:var(--gold);font-weight:700;cursor:pointer;padding:.55rem 0;overflow-wrap:anywhere}
+.stock-controls {display:grid;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:8px}
+.stock-controls label {display:grid;gap:4px;min-width:0}
+.stock-controls select {min-width:0;width:100%;font-size:16px;min-height:44px}
+@media(max-width:650px){
+  .stock-controls select,.warehouse-team-tools select {padding-inline:6px}
+  .warehouse-team-tools {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stock-summary>div {padding:8px}
+  #warehouse-admin h2 {display:none}
+}

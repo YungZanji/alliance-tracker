@@ -59,6 +59,10 @@ jobs:
           node deployments/36c/verify-terminal.mjs
           node deployments/36c/verify-power.mjs
           node deployments/36c/verify-roster.mjs
+          node --input-type=module --check < .build-36c/public/app.js
+          node --test deployments/36c/duel-rules.test.mjs deployments/36c/page-access.test.mjs
+          node deployments/36c/verify-warehouse-photos.mjs
+          node scripts/verify-36c-duel-calculator.mjs
       - name: Apply only clean 36C migrations
         run: npx wrangler d1 migrations apply alliance-tracker-36c-db --remote --config .build-36c/wrangler.jsonc
       - name: Deploy 36C

@@ -36,6 +36,9 @@ const put=async(revision,count,expected)=>{
 const photo=(rev,i)=>call('admin/warehouse?member=test&revision='+rev+'&photo='+i);
 await put(0,11,400);
 await put(0,10,200);
+const team=await (await call('admin/warehouse')).json();
+assert.equal(team.members[0].memberId,'test');
+assert.equal(team.submissions[0].photos,10);
 assert.equal(new Uint8Array(await (await photo(1,9)).arrayBuffer())[3],9);
 fail=true;
 await put(1,3,503);
@@ -57,5 +60,35 @@ await put(3,1,200);
 assert.equal((await call('warehouse',JSON.stringify({revision:4,items:{}}))).status,200);
 await Promise.all(waiting);
 assert.equal(objects.size,0);
+assert.equal((await call('admin/warehouse')).status,403);
 console.log('Private gallery lifecycle passed');
+
+const {adminAccountability,addDuelTargets}=await import('../../.build-36c/duel-targets.mjs');
+const person={publicId:'test',name:'Tester',dayScores:[1000000,0,0,0,0,0]};
+db.exec(`DELETE FROM duel_day_targets;DELETE FROM duel_bye_weeks;INSERT INTO duel_daily(cycle_id,cycle_week,week_id,week_start_time,day_index,uid,name_at_capture,score,score_source,captured_at,source_hash)
+ VALUES ('2026-11-22',4,'test',1,1,'12345678','Tester',20000000,'test','2026','test');
+ INSERT INTO duel_day_targets(cycle_id,cycle_week,day_index,mode,minimum,maximum,tolerance)
+ VALUES ('2026-11-22',4,1,'save',0,6000000,1500000)`);
+const read=async(week,owner=false)=>(await (await addDuelTargets(Response.json({
+ cycleId:'2026-12-20',cycleWeek:week,players:[person],days:[{},{},{},{},{},{}]
+}),env,true,owner)).json()).players[0].targets[0];
+const owner={publicId:'740d86c0694d451ebf9c5520ef4d70a9',isAdmin:true};
+const change=(decision,version,user=owner,origin='https://test')=>adminAccountability(new Request('https://test/api/admin/duel-accountability',{
+ method:'POST',headers:{origin},body:JSON.stringify({cycle:'2026-12-20',week:1,day:1,member:'test',note:'private reason',decision,version})
+}),env,{}, {fetch:()=>Response.json({user})});
+assert.equal((await read(1)).target,60000000);
+assert.equal((await read(2)).target,undefined);
+assert.equal((await change('defer',0,{publicId:'test',pages:['duel-accountability']})).status,403);
+assert.equal((await change('defer',0,owner,'https://foreign.example')).status,403);
+assert.equal((await change('defer',0)).status,200);
+assert.equal((await read(1)).decision,undefined);
+assert.equal((await read(1,true)).decision.note,'private reason');
+assert.equal((await read(2)).target,60000000);
+assert.equal((await change('waive',0)).status,409);
+assert.equal((await change('waive',1)).status,200);
+assert.equal((await read(1)).status,'waived');
+assert.equal((await read(2)).target,undefined);
+assert.equal((await change('restore',2)).status,200);
+assert.equal((await read(1)).status,'pending');
+console.log('Owner exceptions, revision checks, private reasons and carryover passed');
 

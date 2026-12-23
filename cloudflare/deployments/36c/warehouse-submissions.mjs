@@ -232,18 +232,82 @@ function submissionHistory(memberId) {
   return section;
 }
 
+export function freshness(entry,now=Date.now()) {
+  if (!entry || !Object.keys(entry.items).length) return 'Missing';
+  const age=(now-Date.parse(entry.updatedAt))/86400000;
+  return age<=7?'Current':age<=14?'Aging':'Outdated';
+}
+
+function changesView(entry) {
+  const view=document.createElement('div');
+  const select=document.createElement('select');
+  select.className='select';
+  select.setAttribute('aria-label','Compare latest with revision');
+  const diff=document.createElement('div');
+  const more=document.createElement('button');
+  more.type='button';
+  more.className='btn';
+  more.textContent='Load earlier submissions';
+  const message=document.createElement('p');
+  view.append(message,select,diff,more);
+  const snapshots=[];
+  let before=entry.revision;
+  select.onchange=()=>{
+    const prior=snapshots[select.selectedIndex];
+    if(!prior)return;
+    diff.replaceChildren();
+    for(const [key,{label}] of Object.entries(warehouseItems)){
+      const a=prior.items[key]||0,b=entry.items[key]||0;
+      if(a===b)continue;
+      const row=document.createElement('p');
+      row.textContent=label+' · '+counts.format(a)+' → '+counts.format(b)+' ';
+      const delta=document.createElement('span');
+      delta.className='stock-label '+(a<b?'current':'outdated');
+      delta.textContent=(b>a?'+':'')+counts.format(b-a);
+      row.append(delta);
+      diff.append(row);
+    }
+    if(!diff.childElementCount)diff.textContent='No changes.';
+  };
+  more.onclick=async()=>{
+    more.disabled=true;
+    message.textContent='Loading changes…';
+    try {
+      const {history,next}=await request('/api/admin/warehouse?'+new URLSearchParams({member:entry.memberId,before}));
+      for(const saved of history){
+        snapshots.push(saved);
+        select.add(new Option('Rev '+saved.revision+' · '+stamp(saved.updatedAt),saved.revision));
+      }
+      select.hidden=!snapshots.length;
+      message.textContent=snapshots.length?'Latest compared with an earlier submission. Changes include gains and spending.':'No earlier submission.';
+      select.onchange();
+      before=next;
+      more.hidden=!next;
+    }catch(error){message.textContent=error.message;}
+    finally{more.disabled=false;}
+  };
+  more.click();
+  return view;
+}
+
 export function mountWarehouseAdmin(main) {
   const panel = document.createElement('section');
   panel.id = 'warehouse-admin';
   panel.className = 'panel duel-calc-import';
   panel.innerHTML = `<h2>Alliance warehouses</h2>
-    <p class="muted">Estimates use each member’s current saved bonuses. Each day assumes the full submitted inventory, so daily totals may reuse items.</p>
+    <details class="stock-overview"><summary>Roster and daily plan</summary>
+      <div data-stock-summary class="stock-summary"></div>
+      <small>Plans include older submissions from current members. Player rows show full inventory with saved bonuses, including former members. Different days can reuse items.</small>
+    </details>
+    <div class="stock-controls"><label>Submission age <select class="select" data-age>
+      <option value="">All records</option><option>Current</option><option>Aging</option><option>Outdated</option><option>Missing</option></select></label>
+    <label>Plan <select class="select" data-plan><option value="100">Full inventory</option><option value="50">50% of items</option><option value="25">25% of items</option><option value="top">Top 20</option></select></label></div>
     <div class="warehouse-team-tools">
       <label>Find member<input class="input" type="search" placeholder="Player name" data-member-search></label>
       <label>Estimate day<select class="select" data-estimate-day>${duelDays.map(({name}, day) =>
         '<option value="'+day+'">'+name+'</option>').join('')}</select></label>
       <label>Sort by<select class="select" data-member-sort>
-        <option value="points">Highest points</option><option value="latest">Newest first</option><option value="name">Member name</option>
+        <option value="points">Most points</option><option value="latest">Newest first</option><option value="name">Member name</option>
       </select></label>
       <button type="button" class="btn" data-team-refresh>Reload submissions</button>
     </div>
@@ -266,6 +330,10 @@ export function mountWarehouseAdmin(main) {
   const pageSize = 8;
   const memberDate = new Intl.DateTimeFormat(undefined, {dateStyle:'medium', timeStyle:'short'});
   let page = 0;
+  const overview=find('.stock-overview');
+  overview.open=window.matchMedia('(min-width: 860px)').matches;
+  const age=find('[data-age]'),plan=find('[data-plan]');
+  let members=[];
   let submissions = [];
   let loaded = false;
   let expanded = null;
@@ -279,6 +347,11 @@ export function mountWarehouseAdmin(main) {
     </div><div class="warehouse-member-actions"></div>`;
     row.querySelector('h3').textContent = entry.name;
     const time = row.querySelector('time');
+    const tag=document.createElement('span');
+    tag.className='stock-label '+entry.age.toLowerCase();
+    tag.textContent=entry.age;
+    row.querySelector('h3').append(' ',tag);
+    if(!entry.updatedAt){time.textContent='No submission';row.querySelector('.warehouse-member-estimate strong').textContent='—';return row;}
     time.dateTime = entry.updatedAt;
     time.textContent = (Object.keys(entry.items).length ? 'Submitted ' : 'Cleared ') + memberDate.format(new Date(entry.updatedAt));
     row.querySelector('.warehouse-member-estimate strong').textContent = counts.format(points)+' pts';
@@ -293,6 +366,7 @@ export function mountWarehouseAdmin(main) {
         view.append(submissionHistory(entry.memberId));
         return view;
       }],
+      ...(entry.revision>1 ? [['changes','Changes',()=>changesView(entry)]] : []),
       ...(entry.photos ? [['screenshots','Screenshots ('+entry.photos+')',()=>gallery(entry)]] : [])
     ]) {
       const button = document.createElement('button');
@@ -330,12 +404,33 @@ export function mountWarehouseAdmin(main) {
     const terms = search.value.toLocaleLowerCase().trim().split(/\s+/);
     const selectedDay = Number(day.value);
     const byName = (a,b) => a.entry.name.localeCompare(b.entry.name);
-    const shown = submissions
+    const byId=new Map(submissions.map(entry=>[entry.memberId,entry]));
+    const roster=members.map(m=>byId.get(m.memberId)||{...m,items:{},bonuses:{}});
+    const entries=[...submissions,...roster.filter(m=>!byId.has(m.memberId))];
+    for(const entry of entries)entry.age=freshness(entry);
+    const active=roster.filter(m=>m.age!=='Missing');
+    const factor=plan.value==='top'?1:Number(plan.value)/100;
+    const estimates=active.map(m=>warehousePoints(Object.fromEntries(Object.entries(m.items)
+      .map(([k,n])=>[k,Math.floor(n*factor)])),selectedDay,m.bonuses)).sort((a,b)=>b-a);
+    if(plan.value==='top') estimates.splice(20);
+    const sum=estimates.reduce((a,b)=>a+b,0);
+    overview.querySelector('summary').textContent=active.length+'/'+roster.length+' submitted · '+duelDays[selectedDay].name+' plan · '+counts.format(sum)+' pts';
+    const summary=find('[data-stock-summary]');
+    summary.replaceChildren();
+    for(const [title,value] of [['Submitted',active.length+'/'+roster.length],
+      ['Current · ≤7d','Current'],['Aging · ≤14d','Aging'],['Outdated · >14d','Outdated'],['Missing','Missing'],
+      [duelDays[selectedDay].name+' · plan',counts.format(sum)],['Average · plan',estimates.length?counts.format(Math.round(sum/estimates.length)):'—']]){
+      const box=document.createElement('div'),n=document.createElement('strong');
+      n.textContent=['Current','Aging','Outdated','Missing'].includes(value)?roster.filter(m=>m.age===value).length:value;
+      box.append(title,n);summary.append(box);
+    }
+
+    const shown = entries.filter(entry=>!age.value || entry.age===age.value)
       .filter(entry => terms.every(term => entry.name.toLocaleLowerCase().includes(term)))
       .map(entry => ({ entry, points: warehousePoints(entry.items, selectedDay, entry.bonuses) }));
     shown.sort((a,b) => {
       if (sort.value === 'name') return byName(a,b);
-      if (sort.value === 'latest') return Date.parse(b.entry.updatedAt)-Date.parse(a.entry.updatedAt) || byName(a,b);
+      if (sort.value === 'latest') return (Date.parse(b.entry.updatedAt)||0)-(Date.parse(a.entry.updatedAt)||0) || byName(a,b);
       return b.points-a.points || byName(a,b);
     });
     const totalPages = Math.max(1, Math.ceil(shown.length / pageSize));
@@ -357,16 +452,16 @@ export function mountWarehouseAdmin(main) {
     refresh.disabled = true;
     message.textContent = 'Loading submissions…';
     try {
-      ({submissions} = await request('/api/admin/warehouse'));
+      ({submissions,members=submissions} = await request('/api/admin/warehouse'));
       loaded = true;
       render();
-    } catch (error) { message.textContent = error.message; }
+    } catch (error) { list.replaceChildren();find('[data-stock-summary]').replaceChildren();pages.hidden=true;loaded=false;submissions=[];members=[];overview.querySelector('summary').textContent='Roster and daily plan';message.textContent = error.message; }
     finally { refresh.disabled = false; }
   }
 
   refresh.onclick = load;
   const resetPage = () => { page = 0; render(); };
-  search.oninput = day.onchange = sort.onchange = resetPage;
+  age.onchange=plan.onchange=search.oninput = day.onchange = sort.onchange = resetPage;
   const movePage = direction => {
     page += direction;
     render();
@@ -424,6 +519,8 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
   const mobileAction=mobileBar.querySelector('button');
   const steps=[...find('.warehouse-steps').children];
   function updateWorkflow() {
+    host.dataset.uploading=String(Boolean(pending&&dirty));
+    host.dataset.unsaved=String(Boolean(attachments.length || progress?.busy || (!progress?.applied && (progress?.canScan || progress?.canApply))));
     const state=find('[data-warehouse-state]');
     const receipt=find('[data-warehouse-receipt]');
     const saved=Object.keys(current?.items ?? {}).length;
@@ -454,7 +551,7 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
       action=()=>compare.click();
     } else if (dirty) {
       step=2;
-      instruction=submit.disabled ? 'Enter counts to submit your warehouse.' : attachments.length ? 'Submit counts and '+attachments.length+' screenshots to your leaders.' : 'Counts only. Submitting removes prior screenshots. Rescan to attach images.';
+      instruction=submit.disabled ? 'Enter counts to submit your warehouse.' : attachments.length ? 'Review '+Object.keys(readDraft()).length+' counts and '+attachments.length+' screenshots. '+(saved?'Submitting replaces your previous warehouse.':'Submit to share with your leaders.') : 'Counts only. Submitting removes prior screenshots. Rescan to attach images.';
       label=replacing ? 'Replace latest submission' : 'Submit to leaders';
       if (!submit.disabled) action=()=>{
         warehouse.open=true;
@@ -548,7 +645,7 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
       changes.append(row);
     }
     summary.textContent=(changes.childElementCount-1)+' changes since submission'+(flagged ? ' · '+flagged+(flagged===1?' large change':' large changes') : '');
-    if (flagged) summary.style.color='var(--amber)';
+    if (flagged) { summary.style.color='var(--amber)';changes.open=Boolean(appliedItems); }
     changes.hidden=!Object.keys(old).length || changes.childElementCount===1;
     draftList.replaceChildren(changes,grid);
     updateSubmit();

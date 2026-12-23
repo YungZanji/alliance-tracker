@@ -248,6 +248,10 @@ function score(pixels,icon,coarse) {
 function match(image,tile,icons,patch) {
   patch.drawImage(image,tile.x,tile.y,tile.size,tile.size,0,0,matchSize,matchSize);
   const pixels=patch.getImageData(0,0,matchSize,matchSize).data;
+  return classifyPixels(pixels,icons);
+}
+
+function classifyPixels(pixels,icons) {
   const coarse=icons.map(icon => ({ icon,error:score(pixels,icon,true) })).sort((a,b)=>a.error-b.error);
   const shortlist=[
     ...coarse.filter(({icon})=>icon.keys.length).slice(0,16),
@@ -312,14 +316,42 @@ function ticketPrint(image,tile,tilt) {
   return {crop,green:green/(148*78)};
 }
 
+// Canvas filtering of fractional crops varies across engines. For a disputed
+// label, sample sRGB pixel centres explicitly with the same bilinear weights.
+// Read only the label plus its one-pixel interpolation margin.
+function labelPixels(image,tile,region,width,height) {
+  const [x,y,w,h]=region;
+  const left=tile.x+x*tile.size, top=tile.y+y*tile.size;
+  const dx=w*tile.size/width, dy=h*tile.size/height;
+  const x0=Math.floor(left)-1, y0=Math.floor(top)-1;
+  const stride=Math.ceil(w*tile.size)+3;
+  const context=image.getContext('2d');
+  const src=context.getImageData(x0,y0,stride,Math.ceil(h*tile.size)+3).data;
+  const output=context.createImageData(width,height);
+  for (let row=0;row<height;row++) {
+    const sy=top-y0+(row+.5)*dy-.5, iy=Math.floor(sy), fy=sy-iy;
+    for (let col=0;col<width;col++) {
+      const sx=left-x0+(col+.5)*dx-.5, ix=Math.floor(sx), fx=sx-ix;
+      const a=(iy*stride+ix)*4, b=a+stride*4, dest=(row*width+col)*4;
+      for (let c=0;c<3;c++) {
+        const upper=src[a+c]*(1-fx)+src[a+4+c]*fx;
+        const lower=src[b+c]*(1-fx)+src[b+4+c]*fx;
+        output.data[dest+c]=Math.round(upper*(1-fy)+lower*fy);
+      }
+      output.data[dest+3]=255;
+    }
+  }
+  return output;
+}
+
 function textCrop(image,tile,topLabel,threshold,outlined,region) {
   const crop=canvas(256,88);
   const ctx=crop.getContext('2d');
   ctx.fillStyle='white';
   ctx.fillRect(0,0,256,88);
   const [x,y,w,h] = region ?? (topLabel ? [.21,.050,.58,.22] : [.32,.708,.65,.25]);
-  ctx.drawImage(image,tile.x+x*tile.size,tile.y+y*tile.size,w*tile.size,h*tile.size,12,10,232,68);
-  const pixels=ctx.getImageData(12,10,232,68);
+  if (!tile.normalized) ctx.drawImage(image,tile.x+x*tile.size,tile.y+y*tile.size,w*tile.size,h*tile.size,12,10,232,68);
+  const pixels=tile.normalized ? labelPixels(image,tile,[x,y,w,h],232,68) : ctx.getImageData(12,10,232,68);
   const original=pixels.data.slice();
   for (let i=0;i<pixels.data.length;i+=4) {
     const r=original[i], g=original[i+1], b=original[i+2];
@@ -347,9 +379,10 @@ function smallTextCrop(image,tile,topLabel,mode) {
   context.fillStyle='white';
   context.fillRect(0,0,crop.width,crop.height);
   context.imageSmoothingQuality='high';
-  context.drawImage(image,tile.x+x*tile.size,tile.y+y*tile.size,
+  if (!tile.normalized) context.drawImage(image,tile.x+x*tile.size,tile.y+y*tile.size,
     width*tile.size,height*tile.size,border,border,inkWidth,inkHeight);
-  const pixels=context.getImageData(border,border,inkWidth,inkHeight);
+  const pixels=tile.normalized ? labelPixels(image,tile,[x,y,width,height],inkWidth,inkHeight)
+    : context.getImageData(border,border,inkWidth,inkHeight);
   const luminance=new Uint8Array(inkWidth*inkHeight);
   const chroma=new Uint8Array(luminance.length);
   for (let at=0;at<luminance.length;at++) {
@@ -516,6 +549,27 @@ function leadingFive(crop) {
 }
 
 async function readLabel(worker,image,tile,topLabel,parse) {
+  // Keep the original consensus. A resampled label can corroborate a
+  // tentative value, but must never silently substitute a different one.
+  const first=await readLabelOnce(worker,image,tile,topLabel,parse);
+  if (first.agreed) return first;
+  const retry=await readLabelOnce(worker,image,{...tile,normalized:true},topLabel,parse);
+  if (!retry.agreed && parse===duration && first.value && (!retry.value || retry.value===first.value)) {
+    // Require the same printed duration in three tight, high-confidence readings.
+    for (const [threshold,region] of [[160,[.32,.055,.36,.19]],[185,[.29,.055,.42,.19]],[210,[.31,.05,.38,.20]]]) {
+      const crop=textCrop(image,{...tile,normalized:true},true,threshold,false,region);
+      const {data}=await worker.read(crop,'7','0123456789hHmMdD');
+      if (data.confidence<70 || duration(data.text.replace(/\s/g,''))!==first.value) return first;
+    }
+    return {...first,agreed:true};
+  }
+  if (!retry.agreed) return first;
+  if (topLabel) return first.value==null || first.value===retry.value ? retry : first;
+  return first.value?.count===retry.value?.count && first.value?.approximate===retry.value?.approximate
+    ? retry : first;
+}
+
+async function readLabelOnce(worker,image,tile,topLabel,parse) {
   if(topLabel) return readPasses(worker,image,tile,true,parse);
   const observed=[];
   const result=await readPasses(worker,image,tile,false,text=>{
@@ -773,6 +827,8 @@ async function scan(files,onProgress,signal) {
   const preview=canvas(96,96);
   const previewContext=preview.getContext('2d');
   const results=[];
+  const coverage={};
+  const dimensions=[];
   let tileCount=0;
   let ignoredGear=0;
   let duplicates=0;
@@ -785,6 +841,7 @@ async function scan(files,onProgress,signal) {
       catch {
         throw new Error('Could not read screenshot '+(index+1)+' ('+file.name+'). Select the file again or remove it and retry.');
       }
+      dimensions.push([bitmap.width,bitmap.height]);
       const fullWidth=fullWidthPanel(bitmap);
       const scale=Math.min(1,(fullWidth ? 900 : 1000)/bitmap.width,2400/bitmap.height);
       const image=canvas(Math.round(bitmap.width*scale),Math.round(bitmap.height*scale));
@@ -792,9 +849,9 @@ async function scan(files,onProgress,signal) {
       bitmap.close?.();
       const tiles=warehouseTiles(image);
       tileCount+=tiles.length;
-      if (!tiles.length) continue;
+      if (!tiles.length) { image.width=1; continue; }
       let tab=selectedWarehouseTab(image,tiles[0],fullWidth);
-      if (tab==='resources') continue;
+      if (tab==='resources') { image.width=1; continue; }
       let matches=[];
       for (const [position,tile] of tiles.entries()) {
         if (signal?.aborted) throw signal.reason;
@@ -814,6 +871,8 @@ async function scan(files,onProgress,signal) {
         const speedIcons=icons.filter(speedupTemplate);
         matches=tiles.map(tile=>match(image,tile,speedIcons,patch));
       }
+      const section=speedupPage?'speedup':equipmentPage?'equipment':tab;
+      if(section) coverage[section]=(coverage[section]||0)+1;
       const captured=[];
       const usedDuplicates=new Set();
       for (const [position,tile] of tiles.entries()) {
@@ -933,7 +992,12 @@ async function scan(files,onProgress,signal) {
           ((key==='fuel' && fuel.agreed || /^season-[1-5]-recruits$/.test(key)) &&
             candidate.error<=41 && candidate.margin>=2.5 && candidate.scoringMargin>=8);
         if (key && (suggestedTicket || !badgeAgreed || (!confidentFamily && (candidate.error>(speedup(key) ? 54 : 41) || candidate.margin<5)))) {
-          review.push('Confirm icon');
+          // A second sampling method can confirm the same artwork, never change its family.
+          const second=badgeAgreed && !suggestedTicket && candidate.scoringMargin>=7 &&
+            candidate.error<=46 && candidate.margin>=0 && !speedup(key) &&
+            classifyPixels(labelPixels(image,tile,[0,0,1,1],matchSize,matchSize).data,icons);
+          if (!second || second.file!==candidate.file || second.excluded || second.error>41 ||
+              second.margin<5 || second.scoringMargin<8) review.push('Confirm icon');
         }
         if (key && (!quantity.agreed || !quantity.value?.count)) review.push('Confirm count');
         if (!time.agreed) review.push('Confirm duration');
@@ -1010,9 +1074,10 @@ async function scan(files,onProgress,signal) {
         results.push(result);
       }
       priorImages.push(...captured);
+      image.width=1;
     }
   } finally { await worker.terminate(); }
-  return { results,tileCount,ignoredGear,duplicates };
+  return { results,tileCount,ignoredGear,duplicates,coverage,dimensions,engine:typeof document==='undefined'?'worker':'page' };
 }
 
 export function scanWarehouse(files,onProgress,signal) {
@@ -1066,7 +1131,7 @@ if (typeof WorkerGlobalScope!=='undefined' && self instanceof WorkerGlobalScope)
     try {
       const result=await scan(files,(...progress)=>self.postMessage({ progress }));
       self.postMessage({ result });
-    } catch (error) { self.postMessage({ error:error.message }); }
+    } catch (error) { self.postMessage({ error:error?.message || 'Unable to start the screenshot reader.' }); }
   };
   self.postMessage({ ready:true });
 }

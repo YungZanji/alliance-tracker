@@ -1,7 +1,7 @@
 const names = ['Tank', 'Build', 'Science', 'Hero', 'Train', 'Enemy Buster'];
 const number = value => value.toLocaleString('en-US');
 
-import {scoreTarget,leaguePrefix} from './duel-rules.mjs';
+import {scoreTarget,leaguePrefix,effectiveRules,isSave,trackedWeek} from './duel-rules.mjs';
 
 export function targetScoreCell(data, value, index, formatted, available) {
   const rule = data.dayTargets?.[index];
@@ -93,10 +93,12 @@ export async function mountDuelTargets(main, api) {
     const points = input => Math.round(input.valueAsNumber * 1e6);
     const readDays = () => rows.map(row => ({ mode: row.mode.value, minimum: points(row.minimum), maximum:points(row.maximum), tolerance:points(row.tolerance) }));
     function rememberDays() {
+      form.dataset.unsaved='true';
       dayDrafts.set(weekKey(), readDays());
       daysStatus.textContent = 'Unsaved day targets.';
     }
     function rememberBye() {
+      form.dataset.unsaved='true';
       byeDrafts.set(key(), { bye: bye.checked, multiplier: multiplier.value });
       byeStatus.textContent = 'Unsaved bye settings.';
     }
@@ -182,6 +184,30 @@ export async function mountDuelTargets(main, api) {
       const controls = [...form.querySelectorAll('button, input, select')].filter(control => !control.disabled);
       controls.forEach(control => { control.disabled = true; });
       try {
+        if (payload.event==='alliance_duel' && trackedWeek(payload.cycle,payload.week)) {
+          feedback.textContent='Checking impact…';
+          const data=await api('/api/admin/duel-accountability?cycle='+payload.cycle+'&week='+payload.week).catch(()=>null);
+          if(!data?.dayTargets?.length || !data?.players?.length){
+            if(!confirm('Week '+payload.week+' · No score preview available. Save these settings without a preview?')){
+              feedback.textContent='Draft kept. No changes saved.';return;
+            }
+          } else {
+          const saved=rules.get(weekKey())||[];
+          const overrides=Array.from({length:6},(_,i)=>isByeSave?saved[i]:payload.days[i])
+            .flatMap((r,i)=>!r||r.mode==='inherit'?[]:[{...r,cycle:payload.cycle,week:payload.week,day:i+1}]);
+          const byeActive=isByeSave?payload.bye:byeRules.has(key());
+          const proposed=effectiveRules(overrides,byeActive?[payload]:[],payload.cycle,payload.week);
+          const preview=proposed.map((rule,i)=>{
+            const scores=data.players.filter(p=>p.playerDayScoresAvailable?.[i]!==false && Number.isFinite(p.dayScores[i])).map(p=>p.dayScores[i]);
+            const violations=r=>scores.filter(n=>scoreTarget(r,n)[0]==='red').length;
+            return names[i]+' · '+(rule.label||'Push')+' · '+violations(data.dayTargets[i])+' → '+violations(rule);
+          });
+          if(!confirm('Week '+payload.week+' · Red scores before → after\n'+preview.join('\n')+
+            '\n\nBased on recorded scores only. Exceptions and future carryovers are excluded. Save these settings?')){
+            feedback.textContent='Draft kept. No changes saved.';return;
+          }
+          }
+        }
         await api('/api/admin/duel-targets', { method: 'PUT', body: JSON.stringify(payload) });
         if (isByeSave) {
           if (payload.bye) byeRules.set(key(), payload.multiplier);
@@ -191,6 +217,7 @@ export async function mountDuelTargets(main, api) {
           rules.set(weekKey(), payload.days);
           dayDrafts.delete(weekKey());
         }
+        form.dataset.unsaved=String(Boolean(byeDrafts.size||dayDrafts.size));
         feedback.textContent = isByeSave ? 'Bye settings saved.' : 'Day targets saved.';
       } catch (error) {
         feedback.textContent = error.message;

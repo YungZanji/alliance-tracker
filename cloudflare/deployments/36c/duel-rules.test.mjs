@@ -46,6 +46,7 @@ test('real migration, historical admin edits, bye exceptions, next league and fi
     INSERT INTO duel_daily VALUES('1','2026-11-22',4,4,25000000,'Former','2026-12-20T03:00:00Z',1797213600000),
     ('1','2026-12-20',1,4,70000000,'New','2026-12-27T03:00:00Z',1797818400000);`);
   migrate('0018_duel_limits');
+  migrate('0021_duel_exceptions');
   assert.equal(db.prepare('SELECT minimum FROM duel_day_targets WHERE cycle_week=1 AND day_index=6').get().minimum,200e6);
   const env={DB:{prepare(sql){
     const stmt=db.prepare(sql);

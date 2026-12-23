@@ -38,6 +38,28 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
   const applyStatus=host.querySelector('[data-apply-status]');
   const status=host.querySelector('[role=status]');
   const progress=host.querySelector('progress');
+  const tools=document.createElement('div');
+  tools.className='scan-tools';
+  tools.innerHTML='<button type="button" class="btn" data-stop hidden>Cancel scan</button>'+
+    '<div data-coverage></div><button type="button" class="btn" hidden data-compact>Compact review</button>'+
+    '<details hidden><summary>Scan diagnostics</summary><textarea readonly aria-label="Scan details" rows="5"></textarea><button type="button" class="btn">Copy details</button></details>';
+  status.after(tools);
+  const stop=tools.querySelector('[data-stop]');
+  const compact=tools.querySelector('[data-compact]');
+  const coverage=tools.querySelector('[data-coverage]');
+  const info=tools.querySelector('details');
+  const diagnostics=info.querySelector('textarea');
+  info.querySelector('button').onclick=async ()=>{
+    try { await navigator.clipboard.writeText(diagnostics.value); info.querySelector('button').textContent='Copied'; }
+    catch { diagnostics.select(); }
+  };
+  stop.onclick=()=>activeScan?.abort();
+  function setCompact(value) {
+    review.classList.toggle('compact',value);
+    compact.textContent=value?'Expand review':'Compact review';
+    compact.setAttribute('aria-pressed',String(value));
+  }
+  compact.onclick=()=>setCompact(!review.classList.contains('compact'));
   let edits=[];
   let busy=false;
   let applied=false;
@@ -51,7 +73,8 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
         const row=[...review.children].find(row=>row.querySelector('button').getAttribute('aria-pressed')==='false');
         if (!row) return;
         host.firstElementChild.open=true;
-        row.querySelector('button').focus({preventScroll:true});
+        row.classList.add('editing');
+        row.querySelector('.warehouse-confirm').focus({preventScroll:true});
         row.scrollIntoView({block:'center'});
       }
     });
@@ -70,7 +93,8 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
 
   async function confirmationFingerprint(result) {
     if (!confirmationStorageKey || !result.uncertain || !result.key || result.key==='badges' ||
-        result.excluded || !result.reading || !result.preview) return null;
+        result.excluded || !result.reading || !result.preview ||
+        (result.reading.approximate && result.review?.includes('Confirm count'))) return null;
     try {
       const fields=JSON.stringify([result.key,result.file,result.reading,result.minutes,result.fuelUnits]);
       const bytes=await new Blob([fields,'\n',result.preview]).arrayBuffer();
@@ -92,6 +116,9 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
 
   function reset() {
     edits=[];
+    coverage.replaceChildren();
+    info.hidden=compact.hidden=true;
+    setCompact(false);
     applied=false;
     resultsOutside=[];
     previewUrls.forEach(url=>URL.revokeObjectURL(url));
@@ -151,6 +178,7 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
       if (!target?.isConnected) return;
       host.firstElementChild.open=true;
       target.closest('details').open=true;
+      target.classList.add('editing');
       target.querySelector('.warehouse-confirm').focus({preventScroll:true});
       target.scrollIntoView({block:'center'});
     };
@@ -199,6 +227,12 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
     Object.assign(quantity,{ className:'input',type:'number',inputMode:'numeric',min:0,max:maxCount, step:1,value:reading?.count ?? '' });
     const countLabel=document.createElement('label');
     countLabel.append('Count ',quantity);
+    if (reading?.approximate && reviewReasons.includes('Confirm count')) {
+      const hint=document.createElement('small');
+      hint.className='stock-label aging';
+      hint.textContent='Check the decimal and suffix in the image. Enter the full count, e.g. 2.5M = 2,500,000.';
+      countLabel.append(hint);
+    }
     const length=document.createElement('input');
     Object.assign(length,{ className:'input',type:'number',inputMode:'numeric',min:1,max:7200,step:1 });
     length.value=key==='fuel' ? fuelUnits ?? '' : key.endsWith('-minutes') ? minutes ?? '' : '';
@@ -227,13 +261,31 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
         return;
       }
       if (selected) clearConfirmation();
-      else setConfirmed(true);
+      else {
+        setConfirmed(true);
+        row.classList.remove('editing');
+        if (row.parentElement===review && review.classList.contains('compact')) {
+          const next=review.querySelector('.warehouse-confirm[aria-pressed="false"]');
+          if(next){next.closest('.warehouse-scan-row').classList.add('editing');next.focus();}
+        }
+      }
       applied=false;
       reportProgress();
     };
     showPackSize();
     controls.append(source,item,countLabel,durationLabel,confirm,issue);
     row.append(preview,controls);
+    if (key && !selected && !result.excluded) {
+      const toggle=document.createElement('button');
+      toggle.type='button';
+      toggle.className='btn tile-summary';
+      const describe=()=>{ toggle.textContent=(warehouseItems[item.value]?.label||'Choose item')+' · '+(quantity.value||'?')+(selected?' ✓':' · Review'); };
+      toggle.onclick=()=>{row.classList.add('editing');item.focus();};
+      row.addEventListener('input',describe);
+      confirm.addEventListener('click',describe);
+      describe();
+      row.append(toggle);
+    }
     (result.excluded ? excludedTiles : !key ? manual : selected ? ready : review).append(row);
     return { selected:()=>selected,row,item,quantity,length,file:result.file,matchedKey:key, fingerprint,
       originalCount:reading?.count, originalUnits:key==='fuel' ? fuelUnits : minutes };
@@ -275,14 +327,19 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
       return;
     }
     busy=true;
+    stop.hidden=false;
+    const started=performance.now();
+    info.querySelector('button').textContent='Copy details';
+    diagnostics.value='Scanner '+(document.querySelector('meta[name=tracker-build]')?.content||'development')+
+      '\nBrowser '+(/Firefox/.test(navigator.userAgent)?'Firefox':/Chrome/.test(navigator.userAgent)?'Chromium':'WebKit or other')+' · '+files.length+' images';
     activeScan=new AbortController();
     scan.disabled=fileInput.disabled=true;
     progress.hidden=false;
     status.textContent='Starting the on-device reader…';
     try {
       const { scanWarehouse }=await import('./warehouse-grid.mjs');
-      if (activeScan.signal.aborted) return;
-      const { results,ignoredGear,duplicates }=await scanWarehouse(files,(index,total,name,tile,tileTotal) => {
+      if (activeScan.signal.aborted) throw activeScan.signal.reason;
+      const { results,ignoredGear,duplicates,coverage:sections={},dimensions=[],engine }=await scanWarehouse(files,(index,total,name,tile,tileTotal) => {
         progress.value=Math.min(99,Math.floor(100*(index-1+(tile ? (tile-1)/tileTotal : 0))/total));
         status.textContent='Screenshot '+index+' of '+total+' · '+progress.value+'%';
       },activeScan.signal);
@@ -297,9 +354,18 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
       }
       const candidates=results.filter(result=>!result.excluded);
       const fingerprints=await Promise.all(candidates.map(confirmationFingerprint));
-      if (activeScan.signal.aborted) return;
+      if (activeScan.signal.aborted) throw activeScan.signal.reason;
       progress.hidden=true;
       thumbnails.hidden=true;
+      for(const [id,title] of Object.entries({items:'Items',hero:'Hero',equipment:'Equipment',speedup:'Speed Up'})){
+        const tag=document.createElement('span');
+        tag.className='stock-label'+(sections[id]?' current':'');
+        tag.textContent=title+' · '+(sections[id]||'not detected');
+        coverage.append(tag);
+      }
+      coverage.title='Detected screenshots only. Check that every item is visible.';
+      info.hidden=false;
+      diagnostics.value+='\n'+(engine||'default')+' · '+Math.round(performance.now()-started)+' ms\n'+dimensions.map(v=>v.join('×')).join(', ');
       actions.hidden=true;
       host.querySelector('.scan-guide').hidden=true;
       const change=document.createElement('button');
@@ -317,7 +383,9 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
       reviewWrap.hidden=!review.childElementCount;
       confirmed.hidden=!ready.childElementCount;
       confirmed.querySelector('summary').textContent='Ready to apply ('+ready.childElementCount+')';
+      compact.hidden=review.childElementCount<2;
       const unmatchedCount=manual.childElementCount;
+      diagnostics.value+='\nReady '+ready.childElementCount+' · Review '+review.childElementCount+' · Unmatched '+unmatchedCount+' · Overlap '+duplicates;
       unmatched.hidden=!unmatchedCount;
       unmatched.open=unmatchedCount===results.length;
       unmatched.querySelector('summary').textContent='Unmatched tiles ('+unmatchedCount+')';
@@ -331,12 +399,15 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
           (duplicates ? ' · '+duplicates+' overlapping tiles skipped.' : '.')
         : 'No complete warehouse tiles found. Try a full screenshot or enter the counts manually.';
     } catch (error) {
-      if (activeScan.signal.aborted) return;
       progress.hidden=true;
+      if (activeScan.signal.aborted) { status.textContent='Scan canceled. Your screenshots are ready to retry.';return; }
+      info.hidden=false;
+      diagnostics.value+='\nScan failed · '+(error?.name || 'Reader error');
       console.error('Warehouse scan failed',error);
-      status.textContent=error.message?.startsWith('Could not read screenshot ') ? error.message :
+      status.textContent=error?.message?.startsWith('Could not read screenshot ') ? error.message :
         'This scan could not finish. Try one smaller screenshot or enter counts manually.';
     } finally {
+      stop.hidden=true;
       activeScan=null;
       busy=false;
       fileInput.disabled=false;

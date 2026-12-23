@@ -3,7 +3,7 @@ import {isSave,trackedWeek,leaguePrefix} from './duel-rules.mjs';
 const names = ['Tank','Build','Science','Hero','Holistic Growth','Enemy Buster'];
 const fmt = n => n == null ? '—' : n.toLocaleString('en-US');
 const states = {
-  issued:'New ×3', held:'Carried ×3', waiting:'Awaiting score', pending:'Below ×3 so far',
+  waived:'Excused', issued:'New ×3', held:'Carried ×3', waiting:'Awaiting score', pending:'Below ×3 so far',
   missed:'Missed ×3', met:'Met ×3'
 };
 const open = ['issued','held','waiting','pending','missed'];
@@ -37,7 +37,7 @@ export async function renderAccountability(main,api,esc) {
       <option value="owed">All outstanding ×3</option><option value="missed">Missed ×3 · final</option>
       <option value="pending">Below ×3 · in progress</option><option value="waiting">Awaiting score</option>
       <option value="held">Carried ×3</option><option value="issued">New ×3</option>
-      <option value="over">Over save cap</option><option value="met">Met ×3</option><option value="all">All scores</option>
+      <option value="over">Over save cap</option><option value="met">Met ×3</option><option value="waived">Excused</option><option value="all">All scores</option>
     </select></label><label>Find player<input type="search" class="input" placeholder="Player name" data-search></label>
     <button class="btn" data-all>All six days</button></div>
     <p data-count aria-live="polite"></p><div class="panel" data-list></div>
@@ -47,6 +47,7 @@ export async function renderAccountability(main,api,esc) {
   const week=find('[data-week]'),filter=find('[data-filter]'),search=find('[data-search]');
   const report=find('[data-report]'),status=find('[role=status]');
   let weeks=[],day=-1,rows=[],version=0;
+  let canManage=false,policies=[];
   function draw(){
     const q=search.value.trim().toLowerCase();
     const visible=rows.filter(r=>(day===-1||day===r.index) && r.name.toLowerCase().includes(q) &&
@@ -54,8 +55,8 @@ export async function renderAccountability(main,api,esc) {
     for(const button of host.querySelectorAll('[data-day]'))button.setAttribute('aria-pressed',String(+button.dataset.day===day));
     find('[data-all]').setAttribute('aria-pressed',String(day===-1));
     find('[data-count]').textContent=(names[day]||'All six days')+' · '+people(visible)+' players · '+visible.length+' entries';
-    find('[data-list]').innerHTML=visible.length?visible.map(r=>{
-      const origin=r.prior || (r.status==='issued'?{...weeks[week.selectedIndex],score:r.score}:null);
+    find('[data-list]').innerHTML=visible.length?visible.map((r,index)=>{
+      const origin=r.prior || (r.status==='issued'||r.status==='waived'&&r.over?{...weeks[week.selectedIndex],score:r.score}:null);
       const savedOn=origin && new Date(Date.parse(origin.cycle)+(7*(origin.week-1)+r.index+1)*86400000);
       const matchup=origin && weeks.find(w=>w.cycle===origin.cycle && w.week===origin.week);
       const source=origin ? 'Week '+origin.week+(matchup?.opponent?' vs '+esc(matchup.opponent):'')+
@@ -67,8 +68,42 @@ export async function renderAccountability(main,api,esc) {
         <div><small>×3 target</small>${fmt(r.target)}</div>
         <div><strong class="review-pill review-${r.status || r.color}">${states[r.status] || r.label || 'No ×3'}</strong>
         <small>${r.gap ? fmt(r.gap)+' short' : r.status==='held'||r.status==='issued'?'Next '+names[r.index]+' push':''}</small></div>
+        ${canManage && (r.target||r.decision) ? '<div><button type="button" class="btn" data-manage="'+index+'">Exception</button>'+
+          (r.decision?'<small>'+esc(r.decision.decision)+' · '+esc(r.decision.created_at)+' UTC · '+esc(r.decision.note)+'</small>':'')+'</div>':''}
       </article>`;
     }).join(''):'<div class="empty">No matching scores or requirements.</div>';
+    find('[data-list]').onclick=event=>{
+      const button=event.target.closest('[data-manage]');
+      if(!button||!canManage)return;
+      const r=visible[Number(button.dataset.manage)];
+      const w=weeks[week.selectedIndex];
+      const dialog=document.createElement('dialog');
+      dialog.className='review-exception';
+      dialog.setAttribute('aria-label','Accountability exception');
+      dialog.innerHTML='<form><h3></h3><p>Only this player and day are affected. Original scores stay unchanged. Changes can affect future ×3 targets.</p>'+
+        '<label>Decision<select class="select" required><option value="">Choose…</option><option value="waive">Excuse this day</option>'+
+        (!isSave(policies[r.index]) && policies[r.index].mode!=='free'?'<option value="defer">Defer to next push</option>':'')+
+        (r.decision?'<option value="restore">Restore calculated result</option>':'')+'</select></label>'+
+        '<label>Private reason<input class="input" maxlength="300" required></label><p role="alert"></p>'+
+        '<button type="button" class="btn">Cancel</button> <button class="btn btn-primary">Save decision</button></form>';
+      dialog.querySelector('h3').textContent=r.name+' · '+names[r.index]+' · W'+w.week;
+      dialog.querySelector('button').onclick=()=>dialog.close();
+      dialog.onclose=()=>dialog.remove();
+      dialog.querySelector('form').onsubmit=async e=>{
+        e.preventDefault();
+        const save=e.submitter;
+        save.disabled=true;
+        try{
+          await api('/api/admin/duel-accountability',{method:'POST',body:JSON.stringify({
+            member:r.id,cycle:w.cycle,week:w.week,day:r.index+1,version:r.decision?.id||0,
+            decision:dialog.querySelector('select').value,note:dialog.querySelector('input').value
+          })});
+          dialog.close();await load();
+        }catch(error){dialog.querySelector('[role=alert]').textContent=error.message;save.disabled=false;}
+      };
+      host.append(dialog);
+      dialog.showModal();
+    };
   }
   async function load(refresh=false,latest=false){
     const token=++version;
@@ -87,10 +122,11 @@ export async function renderAccountability(main,api,esc) {
       const w=weeks[week.selectedIndex];
       const data=await api('/api/admin/duel-accountability?cycle='+encodeURIComponent(w.cycle)+'&week='+w.week);
       if(token!==version||!host.isConnected)return;
+      canManage=data.canManage;policies=data.dayTargets;
       rows=reviewRows(data);
       status.textContent=data.recorded?'':'No player scores synced for this week yet. Only prior obligations are shown.';
       find('.review-summary').innerHTML=[['Players owing',people(rows.filter(r=>r.owed))],['New ×3',rows.filter(r=>r.status==='issued').length],
-        ['Below so far',rows.filter(r=>r.status==='pending').length],['Final misses',rows.filter(r=>r.status==='missed').length]]
+        ['Met ×3',rows.filter(r=>r.status==='met').length],['Below so far',rows.filter(r=>r.status==='pending').length],['Final misses',rows.filter(r=>r.status==='missed').length]]
         .map(([label,n])=>'<div><small>'+label+'</small><strong>'+n+'</strong></div>').join('');
       find('.review-days').innerHTML=data.dayTargets.map((rule,i)=>{
         const group=rows.filter(r=>r.index===i);

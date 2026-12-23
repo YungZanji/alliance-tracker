@@ -1,3 +1,4 @@
+import {rosterDatabase} from './roster-access.mjs';
 import {packPhotos,readPhoto,cleanupPhotos} from './warehouse-photos.mjs';
 import {hasPage} from './duel-rules.mjs';
 import { warehouseItems } from './public/warehouse-catalog.mjs';
@@ -50,7 +51,10 @@ export async function handleWarehouse(request, env, ctx, tracker) {
       LEFT JOIN duel_calculator_bonuses b ON b.uid=w.uid
       ORDER BY w.updated_at DESC,p.current_name
     `).all();
-    return response({ submissions:results.map(row=>({ photos:row.photos,memberId:row.public_id,name:row.current_name,...serialize(row),bonuses:JSON.parse(row.bonuses_json ?? '{}') })) });
+    const roster=await rosterDatabase(env);
+    const {results:members}=await roster.prepare(`SELECT DISTINCT p.public_id AS memberId,p.current_name AS name
+      FROM current_alliance_members m JOIN players p ON p.uid=m.uid WHERE p.public_id IS NOT NULL`).all();
+    return response({ members, submissions:results.map(row=>({ photos:row.photos,memberId:row.public_id,name:row.current_name,...serialize(row),bonuses:JSON.parse(row.bonuses_json ?? '{}') })) });
   }
   const player = user?.publicId && await env.DB.prepare('SELECT uid FROM players WHERE public_id=?').bind(user.publicId).first();
   if (!player) return fail('A member account is required.', 403);

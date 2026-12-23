@@ -28,7 +28,7 @@ def serve(route):
 
 def test(pw, engine):
     browser = getattr(pw, engine).launch(
-        **({"channel": "chrome"} if engine == "chromium" else {})
+        **({"channel": "msedge"} if engine == "chromium" else {})
     )
     page = browser.new_page(
         viewport={"width": 320, "height": 740},
@@ -37,6 +37,8 @@ def test(pw, engine):
     )
     page.set_default_timeout(5000)
     page.route("**/*", serve)
+    page.on('dialog',lambda d:d.accept())
+    page.route("**/warehouse-gallery.mjs",lambda r:r.fulfill(content_type="text/javascript",body="export function gallery(){} export async function photoForm(files,member,data){return data}"))
     state = {}
     tries = []
     page.route(
@@ -89,23 +91,22 @@ def test(pw, engine):
     buttons.last.tap()
     page.locator("[data-apply]").tap()
     expect(page.locator("[data-issue]").last).to_contain_text("different counts")
+    page.locator("dialog[open] button").first.tap()
     buttons.last.tap()
     page.locator("[data-apply]").tap()
     submit = page.locator("[data-warehouse] button[type=submit]")
     expect(submit).to_be_enabled()
-    edit = page.locator("[data-edit-inventory] summary")
-    edit.tap()
-    field = page.locator(".warehouse-items input").first
+    page.locator("[data-draft-list] li:visible button").first.tap()
+    field = page.get_by_label("New count")
     field.fill("-2")
-    edit.tap()
-    submit.tap()
+    page.get_by_text("Save count",exact=True).tap()
     expect(field).to_be_focused()
     assert "PUT" not in tries
-    field.fill("15")
-    edit.tap()
+    field.fill("10")
+    page.get_by_text("Save count",exact=True).tap()
     submit.tap()
     page.locator("[data-compare]").tap()
-    expect(submit).to_contain_text("Replace latest")
+    expect(page.locator(".warehouse-mobile-action button")).to_contain_text("Replace latest")
     expect(page.locator("[data-saved]")).to_contain_text("25")
     submit.tap()
     expect(page.get_by_text("Warehouse submitted to leaders.")).to_be_visible()
