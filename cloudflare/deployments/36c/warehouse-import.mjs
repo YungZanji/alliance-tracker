@@ -93,7 +93,7 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
 
   async function confirmationFingerprint(result) {
     if (!confirmationStorageKey || !result.uncertain || !result.key || result.key==='badges' || result.alloyTier ||
-        result.review?.some(reason=>reason.startsWith("Cropped tile")) || result.excluded || !result.reading || !result.preview ||
+        result.review?.some(reason=>reason.startsWith("Cropped tile") || reason==="Digit readings disagree") || result.excluded || !result.reading || !result.preview ||
         (result.reading.approximate && result.review?.includes('Confirm count'))) return null;
     try {
       const fields=JSON.stringify([result.key,result.file,result.reading,result.minutes,result.fuelUnits]);

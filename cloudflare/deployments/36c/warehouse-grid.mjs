@@ -531,38 +531,34 @@ function templateDigits(crop,compact=false,verify=false,requireMillions=false) {
 function verifyDigits(image,tile,result,observed) {
   if(!result.value || result.value.approximate || observed.some(v=>v.approximate && v.count>0)) return result;
   const count=result.value.count;
-  if(result.agreed && count>=10000) return result;
-  // A repeated glyph can collapse to one digit. A leading 7 can also
-  // lose its top stroke against artwork. Require independent mask agreement
-  // and keep any changed suggestion under manual review.
-  if(count>0 && count<10000 && tile.size>=150){
+  // Tesseract can repeat the same mistake on every pass. Cross-check
+  // complete labels against the game font even when OCR is unanimous.
+  if(count>0 && tile.size>=150){
     const values=[170,185,195,205,210].map(threshold=>templateDigits(
       textCrop(image,{...tile,normalized:true},false,threshold,false),false,true)).filter(Boolean);
-    // OCR can agree on a 9 when the 5 overlaps art. Check the whole
-    // grouped number and the open upper-right stroke independently.
-    if (count>=9000 && values.length>=4 && values[0]>=5000 && values[0]<6000 &&
-        values.every(n=>n===values[0])) {
-      if (values[0]===count-4000 &&
-          [175,210].every(t=>leadingFive(textCrop(image,tile,false,t,false)))) {
-        return {value:{count:values[0],approximate:false},agreed:true};
-      }
-      return {...result,agreed:false};
-    }
-    // A 2 slopes to the left where a 5 has a right-hand downstroke.
-    // Require the complete pair in native and normalized crops.
-    if (count>=20 && count<30 && values.length>=4 && values.every(v=>v===count+30)) {
-      const clearFive=[185,210].every(t=>{
+    const original=String(count),suggestion=String(values[0]);
+    // A 5 has a flat cap, a left stem above the waist and a right stem
+    // below it. Correct only the leading glyph and preserve every other
+    // digit. A contradictory suffix or ambiguous shape must remain in review.
+    if (/^[29][0-9]{1,3}$/.test(original) && suggestion.length===original.length &&
+        suggestion.startsWith('5') &&
+        values.length>=4 && values.every(value=>value===values[0])) {
+      const confirmed=original.slice(1)===suggestion.slice(1) && [185,210].every(t=>{
         const crop=textCrop(image,tile,false,t,false);
-        return templateDigits(crop)===values[0] && leadingFive(crop,true);
+        return templateDigits(crop)===values[0] && leadingFive(crop,original.length);
       });
-      return clearFive ? {value:{count:values[0],approximate:false},agreed:true} : {...result,agreed:false};
+      if (confirmed) return {value:{count:values[0],approximate:false},agreed:true};
+      return {...result,agreed:false,conflict:true};
     }
     if(values.length>=3 && new Set(values).size===1 && values[0]!==count){
-      const original=String(count),suggestion=String(values[0]);
       const repeat=suggestion.length===original.length+1 && [...suggestion].some((v,i)=>
         i>0 && suggestion[i-1]===v && suggestion.slice(0,i)+suggestion.slice(i+1)===original);
       const leading=original.slice(1)===suggestion.slice(1) && [original[0],suggestion[0]].sort().join('')==='17';
-      if(repeat||leading)return {value:{count:values[0],approximate:false},agreed:false};
+      if(repeat||leading)return {value:{count:values[0],approximate:false},agreed:false,conflict:true};
+      // A stable competing full number is meaningful even for unfamiliar
+      // digit pairs. Never allow the default path to auto-accept it.
+      if(values.length>=4 && observed.filter(v=>v.count===values[0]).length<2)
+        return {...result,agreed:false,conflict:true};
     }
   }
   const visual=templateDigits(textCrop(image,tile,false,180,false));
@@ -576,7 +572,7 @@ function verifyDigits(image,tile,result,observed) {
   const pair=a.length===b.length && a.slice(changed+1)===b.slice(changed+1) &&
     ['38','68','17','59'].includes([a[changed],b[changed]].sort().join(''));
   const clipped=b.length>a.length && b.endsWith(a);
-  if(!pair && !clipped) return result;
+  if(!pair && !clipped) return {...result,agreed:false,conflict:true};
   const votes=observed.filter(v=>v.count===visual);
   if(votes.length>=2) return {value:votes[0],agreed:true};
   return {...result,agreed:false};
@@ -584,7 +580,7 @@ function verifyDigits(image,tile,result,observed) {
 
 // A 5 has a flat top, an open upper right and an open lower left.
 // A 9 has an enclosed upper loop. Check ink directly, independently of OCR.
-function leadingFive(crop,short=false) {
+function leadingFive(crop,digits=4) {
   const {width,height}=crop;
   const pixels=crop.getContext('2d').getImageData(0,0,width,height).data;
   const ink=(x,y)=>pixels[4*(y*width+x)]===0;
@@ -605,9 +601,9 @@ function leadingFive(crop,short=false) {
       last.bottom=Math.max(last.bottom,bottom);
     }
   }
-  // Four digits include a separator. Two-digit labels have none.
-  if(runs.length!==(short ? 2 : 5)) return false;
-  const first=runs[0],comma=short ? null : runs[1],suffix=runs.slice(short ? 1 : 2);
+  const grouped=digits===4;
+  if(runs.length!==digits+Number(grouped)) return false;
+  const first=runs[0],comma=grouped ? runs[1] : null,suffix=runs.slice(grouped ? 2 : 1);
   const w=first.right-first.left+1,h=first.bottom-first.top+1;
   if(w<20 || h<35 || first.left<=12 || (comma && (comma.top<first.top+.62*h ||
       comma.right-comma.left>w*.55)) || suffix.some(r=>Math.abs(r.top-first.top)>4 ||
@@ -630,26 +626,29 @@ async function readLabel(worker,image,tile,topLabel,parse) {
   // Keep the original consensus. A resampled label can corroborate a
   // tentative value, but must never silently substitute a different one.
   const first=await readLabelOnce(worker,image,tile,topLabel,parse);
-  if(!topLabel && first.value?.approximate && !first.agreed){
+  if(!topLabel && first.value?.approximate){
     // Two masks can suggest a decimal correction, never confirm it.
     const suffixes=first.suffixes;
     if(suffixes?.size===1){
       const samples=[155,175,195,210].map(t=>templateDigits(textCrop(image,{...tile,normalized:true},false,t,false),true)).filter(Boolean);
       if(samples.length>=2 && new Set(samples).size===1){
         const suggestion=parse(samples[0]+[...suffixes][0]);
-        if(suggestion){
+        if(suggestion && suggestion.count!==first.value.count){
+          return {value:suggestion,agreed:false,conflict:true};
+        }
+        if(suggestion && !first.agreed){
           // A decimal in front of a million suffix can disappear in OCR.
           // Auto-accept only a repeated full reading with independent votes
           // for the digits, decimal point and M at three contrasts.
           const verified=suffixes.has('M') && first.repeated &&
-            suggestion.count===first.value.count && [155,175,195].every(t=>
+            [155,175,195].every(t=>
               templateDigits(textCrop(image,{...tile,normalized:true},false,t,false),true,false,true)===samples[0]);
           return {value:suggestion,agreed:verified};
         }
       }
     }
   }
-  if (first.agreed) return first;
+  if (first.agreed || first.conflict) return first;
   const retry=await readLabelOnce(worker,image,{...tile,normalized:true},topLabel,parse);
   if (!retry.agreed && parse===duration && first.value && (!retry.value || retry.value===first.value)) {
     if(first.value===1 && oneMinuteLegend(image,tile))return {...first,agreed:true};
@@ -1209,6 +1208,7 @@ async function scan(files,onProgress,signal) {
           if (!second || second.file!==candidate.file || second.excluded || second.error>41 ||
               second.margin<5 || second.scoringMargin<8) review.push('Confirm icon');
         }
+        if (key && quantity.conflict) review.push('Digit readings disagree');
         if (key && (!quantity.agreed || !quantity.value?.count)) review.push('Confirm count');
         if (!time.agreed) review.push('Confirm duration');
         if (!fuel.agreed) review.push('Confirm fuel per item');
