@@ -276,6 +276,21 @@ function alloyTier(key,frame) {
   return frame==='purple' || frame==='green' ? frame : 'unknown';
 }
 
+function purplePuzzleTabs(image,tile) {
+  const pixels=labelPixels(image,tile,[0,0,1,1],40,40).data;
+  return [[.23,.21],[.77,.21],[.22,.73]].every(([u,v])=>{
+    let purple=0;
+    for(let y=Math.round(v*40)-2;y<=Math.round(v*40)+2;y++){
+      for(let x=Math.round(u*40)-2;x<=Math.round(u*40)+2;x++){
+        const i=4*(y*40+x);
+        const r=pixels[i],g=pixels[i+1],b=pixels[i+2];
+        if (b>145 && b>r+19 && r>g+15) purple++;
+      }
+    }
+    return purple>=10;
+  });
+}
+
 function tileFrame(image,tile) {
   const {x,y,size}=tile;
   const context=image.getContext('2d');
@@ -460,7 +475,7 @@ const digitMasks=[
   [504,2046,1950,1951,3855,3855,3855,3999,4094,4094,4088,3840,3840,3982,3998,2046,2046,240]
 ];
 
-function templateDigits(crop,compact=false,verify=false) {
+function templateDigits(crop,compact=false,verify=false,requireMillions=false) {
   const {width,height}=crop;
   const data=crop.getContext('2d').getImageData(0,0,width,height).data;
   if(compact||verify)trimAboveBaseline(data,width,height);
@@ -477,6 +492,20 @@ function templateDigits(crop,compact=false,verify=false) {
   if(compact){
     const suffix=runs.pop();
     if(!suffix || suffix.bottom-suffix.top<33 || suffix.end-suffix.x<15)return;
+    if (requireMillions) {
+      // A printed M has two vertical legs and a notch between the two upper strokes.
+      // The decimal must be a small baseline mark, not a clipped digit.
+      const {x,end,top,bottom}=suffix;
+      const w=end-x,h=bottom-top;
+      const mark=runs.at(-2);
+      if (!mark || mark.top<top+.72*h || mark.bottom<bottom-4 ||
+          runs[0].top<8 || end>=244 || w<h*.74 || w>h*1.15) return;
+      for (const dy of [.3,.75,.85]) {
+        const y=top+Math.floor(h*dy);
+        if (!ink(x+Math.floor(w*.12),y) || !ink(x+Math.floor(w*.88),y)) return;
+        if (ink(x+Math.floor(w*.5),y)!==(dy!==.3)) return;
+      }
+    }
     while(runs.length && runs[0].top<8)runs.shift();
   }
   let text='';
@@ -509,6 +538,25 @@ function verifyDigits(image,tile,result,observed) {
   if(count>0 && count<10000 && tile.size>=150){
     const values=[170,185,195,205,210].map(threshold=>templateDigits(
       textCrop(image,{...tile,normalized:true},false,threshold,false),false,true)).filter(Boolean);
+    // OCR can agree on a 9 when the 5 overlaps art. Check the whole
+    // grouped number and the open upper-right stroke independently.
+    if (count>=9000 && values.length>=4 && values[0]>=5000 && values[0]<6000 &&
+        values.every(n=>n===values[0])) {
+      if (values[0]===count-4000 &&
+          [175,210].every(t=>leadingFive(textCrop(image,tile,false,t,false)))) {
+        return {value:{count:values[0],approximate:false},agreed:true};
+      }
+      return {...result,agreed:false};
+    }
+    // A 2 slopes to the left where a 5 has a right-hand downstroke.
+    // Require the complete pair in native and normalized crops.
+    if (count>=20 && count<30 && values.length>=4 && values.every(v=>v===count+30)) {
+      const clearFive=[185,210].every(t=>{
+        const crop=textCrop(image,tile,false,t,false);
+        return templateDigits(crop)===values[0] && leadingFive(crop,true);
+      });
+      return clearFive ? {value:{count:values[0],approximate:false},agreed:true} : {...result,agreed:false};
+    }
     if(values.length>=3 && new Set(values).size===1 && values[0]!==count){
       const original=String(count),suggestion=String(values[0]);
       const repeat=suggestion.length===original.length+1 && [...suggestion].some((v,i)=>
@@ -536,7 +584,7 @@ function verifyDigits(image,tile,result,observed) {
 
 // A 5 has a flat top, an open upper right and an open lower left.
 // A 9 has an enclosed upper loop. Check ink directly, independently of OCR.
-function leadingFive(crop) {
+function leadingFive(crop,short=false) {
   const {width,height}=crop;
   const pixels=crop.getContext('2d').getImageData(0,0,width,height).data;
   const ink=(x,y)=>pixels[4*(y*width+x)]===0;
@@ -557,12 +605,12 @@ function leadingFive(crop) {
       last.bottom=Math.max(last.bottom,bottom);
     }
   }
-  // Require four intact digits separated after the first by a small comma.
-  if(runs.length!==5) return false;
-  const [first,comma,...suffix]=runs;
+  // Four digits include a separator. Two-digit labels have none.
+  if(runs.length!==(short ? 2 : 5)) return false;
+  const first=runs[0],comma=short ? null : runs[1],suffix=runs.slice(short ? 1 : 2);
   const w=first.right-first.left+1,h=first.bottom-first.top+1;
-  if(w<20 || h<35 || first.left<=12 || comma.top<first.top+.62*h ||
-      comma.right-comma.left>w*.55 || suffix.some(r=>Math.abs(r.top-first.top)>4 ||
+  if(w<20 || h<35 || first.left<=12 || (comma && (comma.top<first.top+.62*h ||
+      comma.right-comma.left>w*.55)) || suffix.some(r=>Math.abs(r.top-first.top)>4 ||
         Math.abs(r.bottom-first.bottom)>4)) return false;
   function density(x1,x2,y1,y2){
     let black=0,total=0;
@@ -589,7 +637,15 @@ async function readLabel(worker,image,tile,topLabel,parse) {
       const samples=[155,175,195,210].map(t=>templateDigits(textCrop(image,{...tile,normalized:true},false,t,false),true)).filter(Boolean);
       if(samples.length>=2 && new Set(samples).size===1){
         const suggestion=parse(samples[0]+[...suffixes][0]);
-        if(suggestion)return {value:suggestion,agreed:false};
+        if(suggestion){
+          // A decimal in front of a million suffix can disappear in OCR.
+          // Auto-accept only a repeated full reading with independent votes
+          // for the digits, decimal point and M at three contrasts.
+          const verified=suffixes.has('M') && first.repeated &&
+            suggestion.count===first.value.count && [155,175,195].every(t=>
+              templateDigits(textCrop(image,{...tile,normalized:true},false,t,false),true,false,true)===samples[0]);
+          return {value:suggestion,agreed:verified};
+        }
       }
     }
   }
@@ -632,8 +688,8 @@ async function readLabelOnce(worker,image,tile,topLabel,parse) {
   });
   const checked=verifyDigits(image,tile,result,observed);
   checked.suffixes=suffixes;
-  checked.repeated=!!checked.value && !checked.value.approximate &&
-    observed.filter(v=>v.count===checked.value.count && !v.approximate).length>=2;
+  checked.repeated=!!checked.value &&
+    observed.filter(v=>v.count===checked.value.count && v.approximate===checked.value.approximate).length>=(checked.value.approximate ? 3 : 2);
   return checked;
 }
 
@@ -984,6 +1040,12 @@ async function scan(files,onProgress,signal) {
         const weapon=tab==='hero' && frame==='orange' && bestKey==='exclusive-fragments' &&
           candidate.error<=49 && candidate.margin>=-10 && weaponRim(image,tile);
         if (weapon) candidate={...candidate,excluded:'',reference:candidate.file};
+        // A purple portrait can resemble an avatar border. Check the three
+        // exposed puzzle tabs before rescuing a borderline excluded match.
+        const purplePortrait=tab==='hero' && frame==='purple' && bestKey==='purple-fragments' &&
+          heroPortrait(candidate.file) && candidate.error<=50 && candidate.scoringMargin>=16 &&
+          candidate.margin>=-11 && purplePuzzleTabs(image,tile);
+        if (purplePortrait) candidate={...candidate,excluded:'',reference:candidate.file};
         const fragmentFrame=heroFragment(bestKey) && candidate.error<=(tab==='hero' ? 49 : 46) &&
           candidate.scoringMargin>=10 && frame===bestKey.split('-')[0];
         if (fragmentFrame && candidate.excluded && candidate.margin>=(tab==='hero' ? -10 : -6)) {
@@ -993,7 +1055,7 @@ async function scan(files,onProgress,signal) {
         const moduleFrame=moduleLevel && frame===({'1':'green','3':'blue','4':'purple'})[moduleLevel];
         let verifiedModule=false;
         if (tab==='items' && moduleFrame && (moduleLevel==='4' || candidate.margin<5 || candidate.error>41) &&
-            candidate.error<=51 && candidate.scoringMargin>=12 && candidate.margin>=-9) {
+            candidate.error<=52 && candidate.scoringMargin>=(candidate.excluded ? 12 : 10) && candidate.margin>=-9) {
           const level=await readLabel(worker,image,tile,true,text => /^lv([1-7])$/i.exec(text)?.[1]);
           verifiedModule=level.agreed && level.value===moduleLevel;
           if (verifiedModule) candidate={...candidate,excluded:'',reference:candidate.file};
@@ -1051,7 +1113,7 @@ async function scan(files,onProgress,signal) {
           candidate.error<=43 && candidate.scoringMargin>=8 && candidate.margin>=-5;
         const fuelFrame=proposed==='fuel' && ['purple','green'].includes(frame) && candidate.error<=40 &&
           candidate.scoringMargin>=18 && candidate.margin>=-5;
-        const looksLikeScoringItem=suggestedChest || weapon || verifiedTicket || suggestedTicket || verifiedModule || fragmentFrame || confidentFragment ||
+        const looksLikeScoringItem=purplePortrait || suggestedChest || weapon || verifiedTicket || suggestedTicket || verifiedModule || fragmentFrame || confidentFragment ||
           pluginFrame || fuelFrame ||
           (speedupPage && speedup(proposed) && candidate.error<=58 && candidate.margin>=1) ||
           (candidate.error<=59 && (candidate.margin>=2 || candidate.error<=45 && candidate.margin>=-2));
@@ -1123,7 +1185,15 @@ async function scan(files,onProgress,signal) {
           classifyPixels(labelPixels(image,tile,[0,0,1,1],matchSize,matchSize).data,icons);
         const verifiedFragment=universalCandidate && universalCandidate.file===candidate.file &&
           universalCandidate.error<=49 && universalCandidate.margin>=-5 && universalCandidate.scoringMargin>=12;
-        const confidentFamily=verifiedFuel || verifiedFragment || weapon || universal || verifiedModule || verifiedTicket || confidentFragment || confidentPortrait || confidentAwakening ||
+        // Both red mineral variants share the same scoring rule. Require
+        // the exact artwork in both samplers and a red Hero inventory frame.
+        const mineral=tab==='hero' && frame==='red' && key==='breakthrough-minerals' &&
+          /^hero_fragment_weapon_break_0[01]\.png$/.test(candidate.file) && !candidate.excluded &&
+          candidate.error<=52 && candidate.margin>=2 && candidate.scoringMargin>=7.5 &&
+          classifyPixels(labelPixels(image,tile,[0,0,1,1],matchSize,matchSize).data,icons);
+        const verifiedMineral=mineral && mineral.file===candidate.file && !mineral.excluded &&
+          mineral.error<=52 && mineral.margin>=2 && mineral.scoringMargin>=7.5;
+        const confidentFamily=purplePortrait || verifiedMineral || verifiedFuel || verifiedFragment || weapon || universal || verifiedModule || verifiedTicket || confidentFragment || confidentPortrait || confidentAwakening ||
           (speedup(key) && speedupPage && time.agreed && candidate.error<=58 && candidate.margin>=1) ||
           (key==='forging-stones' && candidate.error<=43 && candidate.margin>=-2 && candidate.scoringMargin>=18) ||
           (key==='orange-skill-books' && candidate.error<=37 && candidate.margin>=4 && candidate.scoringMargin>=12) ||
