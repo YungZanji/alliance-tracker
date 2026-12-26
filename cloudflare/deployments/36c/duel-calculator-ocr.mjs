@@ -1,11 +1,11 @@
 import { duelDays } from './duel-calculator-rules.mjs';
 
-const countAtEnd = /(?:^|\s|[x×:])((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*[kmb]?)\s*$/i;
+const countAtEnd = /(?:^|\s|[x×:])((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*[kmbg]?)\s*$/i;
 
 export function parseWarehouseCount(value) {
-  const match = String(value).trim().match(/^((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*([kmb])?$/i);
+  const match = String(value).trim().replace(/^(\d+),(\d{1,2})\s*([kmbg])$/i,'$1.$2$3').match(/^((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*([kmbg])?$/i);
   if (!match) return null;
-  const scale = { k: 1000, m: 1000000, b: 1000000000 }[match[2]?.toLowerCase()] ?? 1;
+  const scale = { k: 1000, m: 1000000, g: 1000000000, b: 1000000000 }[match[2]?.toLowerCase()] ?? 1;
   const count = Number(match[1].replaceAll(',', '')) * scale;
   const rounded = Math.round(count);
   if (!Number.isSafeInteger(rounded) || (!match[2] && count !== rounded)) return null;

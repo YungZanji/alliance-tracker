@@ -1,6 +1,6 @@
 import {gallery,photoForm} from './warehouse-gallery.mjs';
 import { duelDays } from './duel-calculator-rules.mjs';
-import { warehouseItems, warehousePoints } from './warehouse-catalog.mjs';
+import { warehouseLimit, warehouseItems, warehousePoints } from './warehouse-catalog.mjs';
 import { warehouseIcons, warehouseIconStrip } from './warehouse-icons.mjs';
 import { mountWarehouseImport } from './warehouse-import.mjs';
 
@@ -131,10 +131,10 @@ function editCount(host,key,input) {
   const field=form.querySelector('input');
   field.value=input.value || '0';
   function parse() {
-    const match=/^(\d+(?:\.\d+)?)([KMB]?)$/i.exec(field.value.trim());
-    const value=match ? Number(match[1]+'e'+({'':0,K:3,M:6,B:9}[match[2].toUpperCase()])) : NaN;
-    const valid=Number.isSafeInteger(value) && value>=0 && value<=1e9;
-    field.setCustomValidity(valid ? '' : 'Enter a whole count from 0 to 1B.');
+    const match=/^(\d+(?:\.\d+)?)([KMBG]?)$/i.exec(field.value.trim().replace(/^(\d+),(\d{1,2}[kmbg])$/i,'$1.$2'));
+    const value=match ? Number(match[1]+'e'+({'':0,K:3,M:6,B:9,G:9}[match[2].toUpperCase()])) : NaN;
+    const valid=Number.isSafeInteger(value) && value>=0 && value<=warehouseLimit(key);
+    field.setCustomValidity(valid ? '' : 'Enter a whole count from 0 to '+counts.format(warehouseLimit(key))+'.');
     form.querySelector('output').textContent=valid ? counts.format(value) : field.validationMessage;
     return value;
   }
@@ -143,7 +143,7 @@ function editCount(host,key,input) {
     btn.type='button';
     btn.className='btn';
     btn.textContent=delta===-1 ? '−1' : '+'+compactWarehouseCount(delta);
-    btn.onclick=()=>{ field.value=Math.max(0,Math.min(1e9,(parse()||0)+delta)); parse(); };
+    btn.onclick=()=>{ field.value=Math.max(0,Math.min(warehouseLimit(key),(parse()||0)+delta)); parse(); };
     form.querySelector('.stock-tools').append(btn);
   }
   field.oninput=parse;
@@ -600,7 +600,7 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
     name.className='warehouse-field-name';
     name.textContent=label;
     const input=document.createElement('input');
-    Object.assign(input,{className:'input',type:'number',min:'0',max:'1000000000',step:'1',inputMode:'numeric'});
+    Object.assign(input,{className:'input',type:'number',min:'0',max:String(warehouseLimit(key)),step:'1',inputMode:'numeric'});
     field.append(icons,name,input);
     find('.warehouse-items').append(field);
     inputs.set(key,input);
@@ -615,7 +615,7 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
       const draft=JSON.parse(localStorage.getItem('warehouse-draft:'+memberId));
       return Number.isSafeInteger(draft?.revision) && draft.revision>=0 && draft.items &&
         Object.entries(draft.items).every(([key,count])=>inputs.has(key) &&
-          Number.isSafeInteger(count) && count>=0 && count<=1_000_000_000) ? draft : null;
+          Number.isSafeInteger(count) && count>=0 && count<=warehouseLimit(key)) ? draft : null;
     } catch { return null; }
   }
   function storeDraft(items) {
@@ -778,7 +778,7 @@ export function mountWarehouseSubmissions(host, useWarehouse) {
     if (invalid) {
       find('[data-edit-inventory]').open=true;
       const label=invalid.closest('label').querySelector('.warehouse-field-name').textContent;
-      status.textContent=label+' needs a whole count between 0 and 1 billion.';
+      status.textContent=label+' needs a whole count within the item limit.';
       invalid.focus({preventScroll:true});
       invalid.scrollIntoView({block:'center'});
       invalid.reportValidity();

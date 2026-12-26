@@ -1,7 +1,7 @@
 import {rosterDatabase} from './roster-access.mjs';
 import {packPhotos,readPhoto,cleanupPhotos} from './warehouse-photos.mjs';
 import {hasPage} from './duel-rules.mjs';
-import { warehouseItems } from './public/warehouse-catalog.mjs';
+import { warehouseLimit, warehouseItems } from './public/warehouse-catalog.mjs';
 import { duelDays } from './public/duel-calculator-rules.mjs';
 
 const ownPath = '/api/warehouse';
@@ -85,8 +85,8 @@ export async function handleWarehouse(request, env, ctx, tracker) {
   if (!body || Object.keys(body).some(key=>key!=='revision' && key!=='items') || !Number.isSafeInteger(body.revision) || body.revision < 0 ||
       !body.items || Object.getPrototypeOf(body.items) !== Object.prototype ||
       Object.entries(body.items).some(([key,count]) => !Object.hasOwn(warehouseItems,key) ||
-        !Number.isSafeInteger(count) || count < 0 || count > 1_000_000_000)) {
-    return fail('Enter whole quantities from 0 to 1 billion.', 400);
+        !Number.isSafeInteger(count) || count < 0 || count > warehouseLimit(key))) {
+    return fail('Enter whole quantities within the item limit.', 400);
   }
   if(pack){
     if(!Object.keys(body.items).length) return fail('Screenshots require warehouse counts.',400);

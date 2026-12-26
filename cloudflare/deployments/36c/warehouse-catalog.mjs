@@ -1,5 +1,14 @@
 import { duelDays, estimateDuel } from './duel-calculator-rules.mjs';
 
+// Alloy inventories can exceed a billion. Keep other item limits unchanged.
+export const warehouseLimit=key=>key==='enhancement-alloys'?999_999_999_999:1_000_000_000;
+// Unknown frames need a colour choice before adding inventory.
+export function alloyMultiplier(tier) {
+  if (tier==='purple') return 100;
+  if (tier==='green') return 1;
+  return null;
+}
+
 const allSpeedupDays = [[4,0],[5,0]];
 
 // Keep these keys stable when the calculator's labels or rates are updated.

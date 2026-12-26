@@ -61,7 +61,12 @@ assert.equal((await call('warehouse',JSON.stringify({revision:4,items:{}}))).sta
 await Promise.all(waiting);
 assert.equal(objects.size,0);
 assert.equal((await call('admin/warehouse')).status,403);
-console.log('Private gallery lifecycle passed');
+const inventory=(key,n)=>call('warehouse',JSON.stringify({revision:5,items:{[key]:n}}));
+assert.equal((await inventory('badges',1250000000)).status,400);
+assert.equal((await inventory('enhancement-alloys',1000000000000)).status,400);
+assert.equal((await inventory('enhancement-alloys',1250000000)).status,200);
+assert.equal((await (await call('warehouse')).json()).submission.items['enhancement-alloys'],1250000000);
+console.log('Private gallery lifecycle and alloy limits passed');
 
 const {adminAccountability,addDuelTargets}=await import('../../.build-36c/duel-targets.mjs');
 const person={publicId:'test',name:'Tester',dayScores:[1000000,0,0,0,0,0]};

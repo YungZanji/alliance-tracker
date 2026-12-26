@@ -21,7 +21,7 @@ function canvas(width,height) {
 }
 
 // Track the colored rectangles separated by the warehouse panel's neutral gutters.
-export function warehouseTiles(image) {
+export function warehouseTiles(image,partial=[]) {
   const { width, height } = image;
   const pixels = image.getContext('2d',{willReadFrequently:true}).getImageData(0,0,width,height).data;
   const runs = [];
@@ -106,6 +106,8 @@ export function warehouseTiles(image) {
       };
       if (edge>=4 && bottomEdge && [top+size*.03,top+size*.81,top+size*.96].every(panelPixel)) {
         tiles.push({ x,y:top,size,column:i });
+      } else if(bottomEdge && y<pitch && [.18,.52,.92].every(d=>panelPixel(y+size*d))){
+        partial.push({x,y:Math.round(y+size*.015),size,column:i});
       }
     }
   }
@@ -265,6 +267,13 @@ function classifyPixels(pixels,icons) {
   const outOfScope=excluded && excluded.error<45 && excluded.error+5<best.error;
   return { ...best,scoringMargin:(competitor?.error ?? Infinity)-best.error,margin:Math.min(competitor?.error ?? Infinity,excluded?.error ?? Infinity)-best.error,
            excluded:outOfScope ? excluded.label : '', reference:outOfScope ? excluded.file : best.file };
+}
+
+// The same metal artwork appears on different stock tiers. Keep the
+// printed count intact until the import converts each tier to base units.
+function alloyTier(key,frame) {
+  if (key!=='enhancement-alloys') return null;
+  return frame==='purple' || frame==='green' ? frame : 'unknown';
 }
 
 function tileFrame(image,tile) {
@@ -451,9 +460,10 @@ const digitMasks=[
   [504,2046,1950,1951,3855,3855,3855,3999,4094,4094,4088,3840,3840,3982,3998,2046,2046,240]
 ];
 
-function templateDigits(crop) {
+function templateDigits(crop,compact=false,verify=false) {
   const {width,height}=crop;
   const data=crop.getContext('2d').getImageData(0,0,width,height).data;
+  if(compact||verify)trimAboveBaseline(data,width,height);
   const ink=(x,y)=>data[4*(y*width+x)]===0;
   const runs=[];
   for(let x=0;x<width;x++){
@@ -463,6 +473,11 @@ function templateDigits(crop) {
     const last=runs.at(-1);
     if(!last || x!==last.end) runs.push({x,end:x+1,top,bottom});
     else {last.end++;last.top=Math.min(top,last.top);last.bottom=Math.max(bottom,last.bottom);}
+  }
+  if(compact){
+    const suffix=runs.pop();
+    if(!suffix || suffix.bottom-suffix.top<33 || suffix.end-suffix.x<15)return;
+    while(runs.length && runs[0].top<8)runs.shift();
   }
   let text='';
   for(const {x,end,top,bottom} of runs){
@@ -475,9 +490,10 @@ function templateDigits(crop) {
       digitMasks.forEach((mask,i)=>errors[i]+=bit^((mask[r]>>c)&1));
     }
     const [best,next]=[...errors].sort((a,b)=>a-b);
-    if(best>36 || next-best<12) return;
+    if(best>(compact?52:36) || next-best<(verify?6:compact?7:12)) return;
     text+=errors.indexOf(best);
   }
+  if(compact)return /^\d{1,3},\d{1,2}$/.test(text)?text.replace(',','.'):undefined;
   if(/^[1-9]\d{0,2}(,\d{3})*$/.test(text)) return Number(text.replaceAll(',',''));
 }
 
@@ -487,6 +503,20 @@ function verifyDigits(image,tile,result,observed) {
   if(!result.value || result.value.approximate || observed.some(v=>v.approximate && v.count>0)) return result;
   const count=result.value.count;
   if(result.agreed && count>=10000) return result;
+  // A repeated glyph can collapse to one digit. A leading 7 can also
+  // lose its top stroke against artwork. Require independent mask agreement
+  // and keep any changed suggestion under manual review.
+  if(count>0 && count<10000 && tile.size>=150){
+    const values=[170,185,195,205,210].map(threshold=>templateDigits(
+      textCrop(image,{...tile,normalized:true},false,threshold,false),false,true)).filter(Boolean);
+    if(values.length>=3 && new Set(values).size===1 && values[0]!==count){
+      const original=String(count),suggestion=String(values[0]);
+      const repeat=suggestion.length===original.length+1 && [...suggestion].some((v,i)=>
+        i>0 && suggestion[i-1]===v && suggestion.slice(0,i)+suggestion.slice(i+1)===original);
+      const leading=original.slice(1)===suggestion.slice(1) && [original[0],suggestion[0]].sort().join('')==='17';
+      if(repeat||leading)return {value:{count:values[0],approximate:false},agreed:false};
+    }
+  }
   const visual=templateDigits(textCrop(image,tile,false,180,false));
   if(!visual || visual!==templateDigits(textCrop(image,tile,false,210,false))) return result;
   if(visual===count){
@@ -552,9 +582,21 @@ async function readLabel(worker,image,tile,topLabel,parse) {
   // Keep the original consensus. A resampled label can corroborate a
   // tentative value, but must never silently substitute a different one.
   const first=await readLabelOnce(worker,image,tile,topLabel,parse);
+  if(!topLabel && first.value?.approximate && !first.agreed){
+    // Two masks can suggest a decimal correction, never confirm it.
+    const suffixes=first.suffixes;
+    if(suffixes?.size===1){
+      const samples=[155,175,195,210].map(t=>templateDigits(textCrop(image,{...tile,normalized:true},false,t,false),true)).filter(Boolean);
+      if(samples.length>=2 && new Set(samples).size===1){
+        const suggestion=parse(samples[0]+[...suffixes][0]);
+        if(suggestion)return {value:suggestion,agreed:false};
+      }
+    }
+  }
   if (first.agreed) return first;
   const retry=await readLabelOnce(worker,image,{...tile,normalized:true},topLabel,parse);
   if (!retry.agreed && parse===duration && first.value && (!retry.value || retry.value===first.value)) {
+    if(first.value===1 && oneMinuteLegend(image,tile))return {...first,agreed:true};
     // Require the same printed duration in three tight, high-confidence readings.
     for (const [threshold,region] of [[160,[.32,.055,.36,.19]],[185,[.29,.055,.42,.19]],[210,[.31,.05,.38,.20]]]) {
       const crop=textCrop(image,{...tile,normalized:true},true,threshold,false,region);
@@ -562,6 +604,16 @@ async function readLabel(worker,image,tile,topLabel,parse) {
       if (data.confidence<70 || duration(data.text.replace(/\s/g,''))!==first.value) return first;
     }
     return {...first,agreed:true};
+  }
+  // A thousands separator can be mistaken for a decimal, dropping
+  // the last group. Only restore it with a full OCR consensus and an
+  // independent visual match including the comma at multiple contrasts.
+  if (!topLabel && retry.agreed && first.value && !first.value.approximate &&
+      !retry.value.approximate && first.value.count>0 && first.value.count<1000 &&
+      Math.floor(retry.value.count/1000)===first.value.count && !first.suffixes?.size &&
+      [170,190,210].every(t=>templateDigits(textCrop(image,{...tile,normalized:true},
+        false,t,false),false,true)===retry.value.count)) {
+    return retry;
   }
   if (!retry.agreed) return first;
   if (topLabel) return first.value==null || first.value===retry.value ? retry : first;
@@ -571,13 +623,15 @@ async function readLabel(worker,image,tile,topLabel,parse) {
 
 async function readLabelOnce(worker,image,tile,topLabel,parse) {
   if(topLabel) return readPasses(worker,image,tile,true,parse);
-  const observed=[];
+  const observed=[],suffixes=new Set();
   const result=await readPasses(worker,image,tile,false,text=>{
     const value=parse(text);
+    if(value?.approximate)suffixes.add(text.slice(-1).toUpperCase());
     if(value) observed.push(value);
     return value;
   });
   const checked=verifyDigits(image,tile,result,observed);
+  checked.suffixes=suffixes;
   checked.repeated=!!checked.value && !checked.value.approximate &&
     observed.filter(v=>v.count===checked.value.count && !v.approximate).length>=2;
   return checked;
@@ -762,7 +816,24 @@ async function readPasses(worker,image,tile,topLabel,parse) {
 // A compact count may use a decimal comma. Keep unscaled counts
 // and ambiguous three-digit groups under the existing OCR voting rules.
 export function parseTileCount(text) {
-  return parseWarehouseCount(text.replace(/^(\d+),(\d{1,2}[kmb])$/i,'$1.$2'));
+  return parseWarehouseCount(text.replace(/^(\d+),(\d{1,2}[kmbg])$/i,'$1.$2'));
+}
+
+// 1m reference sampled from the original Dec 18 speedups. Require both
+// a matching legend and independent OCR. Never infer a duration by position.
+function oneMinuteLegend(image,tile){
+  const mask=[0,0,192,224,240,252,262070476,532668612,946987200,946921664,946921664,946921664,946921664,946921664,946921664,408993984,0,0,0,0];
+  const pixels=labelPixels(image,tile,[.33,.045,.34,.25],46,30).data;
+  let best=Infinity;
+  for(let y=2;y<=9;y++)for(let x=4;x<=10;x++){
+    let errors=0;
+    for(let r=0;r<20;r++)for(let c=0;c<32;c++){
+      const i=4*((y+r)*46+x+c);
+      errors+=Number(Math.min(pixels[i],pixels[i+1],pixels[i+2])>165)^((mask[r]>>>c)&1);
+    }
+    best=Math.min(best,errors);
+  }
+  return best<=86;
 }
 
 function duration(text) {
@@ -827,7 +898,7 @@ async function scan(files,onProgress,signal) {
   const preview=canvas(96,96);
   const previewContext=preview.getContext('2d');
   const results=[];
-  const coverage={};
+  const coverage={},recoveries=new Map();
   const dimensions=[];
   let tileCount=0;
   let ignoredGear=0;
@@ -847,7 +918,8 @@ async function scan(files,onProgress,signal) {
       const image=canvas(Math.round(bitmap.width*scale),Math.round(bitmap.height*scale));
       image.getContext('2d',{willReadFrequently:true}).drawImage(bitmap,0,0,image.width,image.height);
       bitmap.close?.();
-      const tiles=warehouseTiles(image);
+      const partial=[];
+      const tiles=warehouseTiles(image,partial);
       tileCount+=tiles.length;
       if (!tiles.length) { image.width=1; continue; }
       let tab=selectedWarehouseTab(image,tiles[0],fullWidth);
@@ -887,14 +959,23 @@ async function scan(files,onProgress,signal) {
             (candidate.excluded || candidate.margin<2.5 || candidate.error>41) &&
             candidate.scoringMargin>=5 && tileFrame(image,tile)==='orange') {
           let votes=0;
-          for (const [angle,mode] of [[.37,'7'],[.48,'7'],[.37,'8']]) {
+          const angles=new Set();
+          let otherSeason=false;
+          for (const [angle,mode] of [[.37,'7'],[.48,'7'],[.37,'8'],[.42,'7'],[.42,'8']]) {
             const {crop,green}=ticketPrint(image,tile,angle);
             if (green<.20) continue;
             const {data}=await worker.read(crop,mode,'S12345');
-            if (data.text.replace(/\s/g,'')!=='S4') continue;
+            const label=data.text.replace(/\s/g,'');
+            if (/^S[1235]$/.test(label)) otherSeason=true;
+            if (label!=='S4') continue;
             votes++;
+            angles.add(angle);
             if (data.confidence>=65) { verifiedTicket=true; break; }
           }
+          // A second rotation can corroborate faint lettering. Keep
+          // conflicting seasons and weak matches under review.
+          if (!otherSeason && angles.size>=2 && votes>=3 && candidate.scoringMargin>=15 &&
+              candidate.error<=52) verifiedTicket=true;
           suggestedTicket=!verifiedTicket && votes>=2;
           if (verifiedTicket || suggestedTicket) candidate={...candidate,excluded:'',reference:candidate.file};
         }
@@ -908,12 +989,40 @@ async function scan(files,onProgress,signal) {
         if (fragmentFrame && candidate.excluded && candidate.margin>=(tab==='hero' ? -10 : -6)) {
           candidate={...candidate,excluded:'',reference:candidate.file};
         }
+        const moduleLevel=/^vehicle-module-([134])$/.exec(bestKey)?.[1];
+        const moduleFrame=moduleLevel && frame===({'1':'green','3':'blue','4':'purple'})[moduleLevel];
         let verifiedModule=false;
-        if (tab==='items' && bestKey==='vehicle-module-4' && frame==='purple' &&
+        if (tab==='items' && moduleFrame && (moduleLevel==='4' || candidate.margin<5 || candidate.error>41) &&
             candidate.error<=51 && candidate.scoringMargin>=12 && candidate.margin>=-9) {
           const level=await readLabel(worker,image,tile,true,text => /^lv([1-7])$/i.exec(text)?.[1]);
-          verifiedModule=level.agreed && level.value==='4';
+          verifiedModule=level.agreed && level.value===moduleLevel;
           if (verifiedModule) candidate={...candidate,excluded:'',reference:candidate.file};
+        }
+        // A dim chest can resemble an avatar frame. Use another chest in
+        // the same set as context, but require a human to approve any rescue.
+        const pluginColour=/^([a-z]+)-plugin$/.exec(bestKey)?.[1];
+        const matchingChest=moduleFrame || (pluginColour && pluginColour===frame);
+        // Plugins have the same Z emblem in each rarity. Require a second
+        // sample, the correct frame and another well-matched plugin nearby.
+        let verifiedPlugin=false;
+        let suggestedChest=false;
+        if(tab==='items' && matchingChest && !verifiedModule &&
+           (candidate.excluded || candidate.margin<2) && candidate.error<=55 &&
+           candidate.margin>=-15 && candidate.scoringMargin>=6 &&
+           matches.some((neighbor,j)=>Math.abs(j-position)<=2 && j!==position &&
+             neighbor.error<42 && !neighbor.excluded && neighbor.margin>3 &&
+             (moduleLevel?neighbor.keys[0]?.startsWith('vehicle-module-'):neighbor.keys[0]?.endsWith('-plugin')))){
+          suggestedChest=true;
+          if(moduleLevel){
+            const level=await readLabel(worker,image,tile,true,text=>/^lv([1-7])$/i.exec(text)?.[1]);
+            suggestedChest=level.value===moduleLevel;
+          }
+          if (suggestedChest && pluginColour && candidate.error<=43 && candidate.scoringMargin>=8) {
+            const second=classifyPixels(labelPixels(image,tile,[0,0,1,1],matchSize,matchSize).data,icons);
+            verifiedPlugin=second.file===candidate.file && second.error<=43 && second.scoringMargin>=8 &&
+              candidate.margin>=-5 && second.margin>=-5 && !candidate.excluded && !second.excluded;
+          }
+          if(suggestedChest)candidate={...candidate,excluded:'',reference:candidate.file};
         }
         const { keys }=candidate;
         if (equipmentPage && !keys.some(key=>equipmentMaterials.has(key))) {
@@ -922,7 +1031,8 @@ async function scan(files,onProgress,signal) {
         }
         let capture;
         if (!candidate.excluded) {
-          const matchIdentity=portraitFamily(keys[0],candidate.file) ? keys[0] : candidate.reference;
+          const reference=portraitFamily(keys[0],candidate.file) ? keys[0] : candidate.reference;
+          const matchIdentity=keys[0]==='enhancement-alloys' ? reference+':'+frame : reference;
           const visual=tileFingerprint(image,tile,fingerprint);
           const duplicate=priorImages.find(previous=>previous.reference===matchIdentity &&
             previous.column===tile.column && !usedDuplicates.has(previous) && sameTile(visual,previous.visual));
@@ -941,7 +1051,7 @@ async function scan(files,onProgress,signal) {
           candidate.error<=43 && candidate.scoringMargin>=8 && candidate.margin>=-5;
         const fuelFrame=proposed==='fuel' && ['purple','green'].includes(frame) && candidate.error<=40 &&
           candidate.scoringMargin>=18 && candidate.margin>=-5;
-        const looksLikeScoringItem=weapon || verifiedTicket || suggestedTicket || verifiedModule || fragmentFrame || confidentFragment ||
+        const looksLikeScoringItem=suggestedChest || weapon || verifiedTicket || suggestedTicket || verifiedModule || fragmentFrame || confidentFragment ||
           pluginFrame || fuelFrame ||
           (speedupPage && speedup(proposed) && candidate.error<=58 && candidate.margin>=1) ||
           (candidate.error<=59 && (candidate.margin>=2 || candidate.error<=45 && candidate.margin>=-2));
@@ -958,8 +1068,25 @@ async function scan(files,onProgress,signal) {
           return /^\d{1,3}$/.test(text) && Number(text)>0 ? Number(text) : null;
         }) : { value:null,agreed:true };
         if (key==='fuel' && fuelFrame && candidate.margin<-2 && ![10,50].includes(fuel.value)) key='';
-        const quantity=candidate.excluded ? { value:null,agreed:false } :
+        let quantity=candidate.excluded ? { value:null,agreed:false } :
           await readLabel(worker,image,tile,false,parseTileCount);
+        // Keep the legacy alphabet on common quantities. Probe G separately
+        // so a small digit is never silently reclassified as a billion.
+        if(key==='enhancement-alloys'){
+          const large=[];
+          for(const threshold of [175,205]){
+            const {data}=await worker.read(textCrop(image,{...tile,normalized:true},false,threshold,false),'7','0123456789,.KkMmBbGg');
+            const text=data.text.replace(/\s/g,'');
+            if(/[gGbB]$/.test(text) && data.confidence>=55){
+              const value=parseTileCount(text);
+              if(value?.count>=1e9)large.push(value);
+            }
+          }
+          if(large.length){
+            if(large.length===2 && large[0].count===large[1].count)quantity.value=large[0];
+            quantity.agreed=false;
+          }
+        }
         let repeatedPortrait;
         if (capture && tab==='hero' && portraitFamily(key,candidate.file) && heroPortrait(candidate.file)) {
           capture.quantity=quantity;
@@ -976,14 +1103,27 @@ async function scan(files,onProgress,signal) {
             sameTile(capture.visual,previous.visual,true,previous.quantity.agreed && quantity.agreed));
         }
         previewContext.drawImage(image,tile.x,tile.y,tile.size,tile.size,0,0,96,96);
-        const review=[];
+        const review=suggestedChest && !verifiedPlugin?['Confirm icon']:[];
+        const tier=alloyTier(key,frame);
+        if (tier==='unknown') review.push('Choose green or purple alloy');
         const confidentPortrait=tab==='hero' && fragmentFrame && heroPortrait(candidate.file) &&
           !candidate.excluded && candidate.scoringMargin>=13 && candidate.margin>=-10;
         const confidentAwakening=tab==='hero' && key==='awakening-badges' && frame==='red' &&
           candidate.error<=45 && candidate.scoringMargin>=12 && candidate.margin>=8;
         const universal=tab==='hero' && fragmentFrame && candidate.file==='hero_fragment_'+frame+'.png' &&
           candidate.error<=46 && candidate.margin>=-5;
-        const confidentFamily=weapon || universal || verifiedModule || verifiedTicket || confidentFragment || confidentPortrait || confidentAwakening ||
+        // Fuel has a printed pack size as well as a coloured frame. A
+        // contradictory size or weak artwork still needs manual approval.
+        const verifiedFuel=key==='fuel' && fuelFrame && fuel.agreed && candidate.margin>=-2 &&
+          ((frame==='purple' && fuel.value===50) || (frame==='green' && fuel.value===10));
+        // Universal fragments have no portrait. Confirm the same template
+        // in a normalized sample with a clear gap to other scoring items.
+        const universalCandidate=tab==='hero' && fragmentFrame && candidate.file==='hero_fragment_'+frame+'.png' &&
+          !universal && candidate.margin>=-5 && candidate.scoringMargin>=12 &&
+          classifyPixels(labelPixels(image,tile,[0,0,1,1],matchSize,matchSize).data,icons);
+        const verifiedFragment=universalCandidate && universalCandidate.file===candidate.file &&
+          universalCandidate.error<=49 && universalCandidate.margin>=-5 && universalCandidate.scoringMargin>=12;
+        const confidentFamily=verifiedFuel || verifiedFragment || weapon || universal || verifiedModule || verifiedTicket || confidentFragment || confidentPortrait || confidentAwakening ||
           (speedup(key) && speedupPage && time.agreed && candidate.error<=58 && candidate.margin>=1) ||
           (key==='forging-stones' && candidate.error<=43 && candidate.margin>=-2 && candidate.scoringMargin>=18) ||
           (key==='orange-skill-books' && candidate.error<=37 && candidate.margin>=4 && candidate.scoringMargin>=12) ||
@@ -991,7 +1131,7 @@ async function scan(files,onProgress,signal) {
             candidate.margin>=1 && candidate.scoringMargin>=15) ||
           ((key==='fuel' && fuel.agreed || /^season-[1-5]-recruits$/.test(key)) &&
             candidate.error<=41 && candidate.margin>=2.5 && candidate.scoringMargin>=8);
-        if (key && (suggestedTicket || !badgeAgreed || (!confidentFamily && (candidate.error>(speedup(key) ? 54 : 41) || candidate.margin<5)))) {
+        if (!suggestedChest && key && (suggestedTicket || !badgeAgreed || (!confidentFamily && (candidate.error>(speedup(key) ? 54 : 41) || candidate.margin<5)))) {
           // A second sampling method can confirm the same artwork, never change its family.
           const second=badgeAgreed && !suggestedTicket && candidate.scoringMargin>=7 &&
             candidate.error<=46 && candidate.margin>=0 && !speedup(key) &&
@@ -1013,7 +1153,7 @@ async function scan(files,onProgress,signal) {
         }
         const result={
           ...candidate,file:key ? candidate.file : null,key,minutes:time.value,reading:quantity.value,
-          fuelUnits:fuel.value,review,
+          fuelUnits:fuel.value,alloyTier:tier,review,
           preview:await encodePreview(preview),
           location:file.name+' · tile '+(position+1),
           uncertain:!key || review.length>0
@@ -1039,7 +1179,7 @@ async function scan(files,onProgress,signal) {
         // Each speedup family and duration is one stock. For other items the
         // exact reference keeps distinct seasonal, portrait and chest variants.
         const identity=key && !portraitFamily(key,candidate.file) && time.agreed && fuel.agreed && badgeAgreed && JSON.stringify([
-          key,speedup(key) ? null : candidate.file,time.value,fuel.value
+          key,speedup(key) ? null : candidate.file,time.value,fuel.value,tier
         ]);
         const entries=identity ? stock.get(identity) ?? [] : [];
         const previous=entries.find(entry=>!entry.images.has(index) &&
@@ -1073,10 +1213,30 @@ async function scan(files,onProgress,signal) {
         }
         results.push(result);
       }
+      // Only recover single-stack materials. Never infer an obscured quantity,
+      // a portrait, or a duration. A complete stack always takes precedence.
+      for(const tile of partial){
+        const hit=match(image,tile,icons,patch);
+        const key=hit.keys[0];
+        if(hit.excluded || !['orange-skill-books','power-cores','enhancement-alloys','blueprints','wrenches','forging-stones'].includes(key)
+          || hit.error>50 || hit.scoringMargin<6)continue;
+        const tier=alloyTier(key,tileFrame(image,tile));
+        const stockKey=JSON.stringify([key,tier]);
+        if(results.some(r=>r.key===key && r.alloyTier===tier))continue;
+        const {value}=await readLabel(worker,image,tile,false,parseTileCount);
+        if(!value?.count)continue;
+        previewContext.drawImage(image,tile.x,tile.y,tile.size,tile.size,0,0,96,96);
+        recoveries.set(stockKey,{key,alloyTier:tier,file:hit.file,minutes:1,reading:value,uncertain:true,
+          review:['Cropped tile — check item and count'],preview:await encodePreview(preview),
+          location:file.name+' · cropped row, column '+(tile.column+1)});
+      }
       priorImages.push(...captured);
       image.width=1;
     }
   } finally { await worker.terminate(); }
+  for(const row of recoveries.values()){
+    if(!results.some(r=>r.key===row.key && r.alloyTier===row.alloyTier))results.push(row);
+  }
   return { results,tileCount,ignoredGear,duplicates,coverage,dimensions,engine:typeof document==='undefined'?'worker':'page' };
 }
 

@@ -1,10 +1,10 @@
-import { warehouseItems } from './warehouse-catalog.mjs';
+import { alloyMultiplier, warehouseLimit, warehouseItems } from './warehouse-catalog.mjs';
 import { warehouseIcons } from './warehouse-icons.mjs';
 
 const imageTypes = new Set(['image/png','image/jpeg','image/jpg','image/webp']);
 const supportedImage = file => imageTypes.has(file.type) ||
   ((!file.type || file.type==='application/octet-stream') && /\.(png|jpe?g|webp)$/i.test(file.name));
-const maxCount = 1_000_000_000;
+
 const usesPackSize = key => key==='fuel' || key.endsWith('-minutes');
 
 export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onProgress=()=>{},onSelectionChange=()=>{}) {
@@ -92,8 +92,8 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
   }
 
   async function confirmationFingerprint(result) {
-    if (!confirmationStorageKey || !result.uncertain || !result.key || result.key==='badges' ||
-        result.excluded || !result.reading || !result.preview ||
+    if (!confirmationStorageKey || !result.uncertain || !result.key || result.key==='badges' || result.alloyTier ||
+        result.review?.some(reason=>reason.startsWith("Cropped tile")) || result.excluded || !result.reading || !result.preview ||
         (result.reading.approximate && result.review?.includes('Confirm count'))) return null;
     try {
       const fields=JSON.stringify([result.key,result.file,result.reading,result.minutes,result.fuelUnits]);
@@ -186,7 +186,7 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
   }
 
   function previewRow(result, fingerprint=null) {
-    const { key,reading,minutes,fuelUnits,location,uncertain,review:reviewReasons }=result;
+    const { key,reading,minutes,fuelUnits,location,uncertain,alloyTier,review:reviewReasons }=result;
     const row=document.createElement('div');
     row.className='warehouse-scan-row';
     const preview=document.createElement('img');
@@ -224,9 +224,10 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
     for (const [id,{ label }] of Object.entries(warehouseItems)) item.add(new Option(label,id));
     item.value=key;
     const quantity=document.createElement('input');
-    Object.assign(quantity,{ className:'input',type:'number',inputMode:'numeric',min:0,max:maxCount, step:1,value:reading?.count ?? '' });
+    Object.assign(quantity,{ className:'input',type:'number',inputMode:'numeric',min:0,max:warehouseLimit('enhancement-alloys'), step:1,value:reading?.count ?? '' });
     const countLabel=document.createElement('label');
-    countLabel.append('Count ',quantity);
+    const countTitle=document.createElement('span');
+    countLabel.append(countTitle,quantity);
     if (reading?.approximate && reviewReasons.includes('Confirm count')) {
       const hint=document.createElement('small');
       hint.className='stock-label aging';
@@ -236,12 +237,37 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
     const length=document.createElement('input');
     Object.assign(length,{ className:'input',type:'number',inputMode:'numeric',min:1,max:7200,step:1 });
     length.value=key==='fuel' ? fuelUnits ?? '' : key.endsWith('-minutes') ? minutes ?? '' : '';
+    // Keep stack counts in the review UI. Only the draft uses base units.
+    const colour=document.createElement('select');
+    colour.className='select';
+    colour.setAttribute('aria-label','Alloy colour');
+    colour.add(new Option('Choose alloy colour',''));
+    colour.add(new Option('Green (×1)','green'));
+    colour.add(new Option('Purple (×100)','purple'));
+    colour.value=alloyTier ?? '';
+    const isAlloy=()=>item.value==='enhancement-alloys';
+    const unitsPerItem=()=>isAlloy() ? alloyMultiplier(colour.value) :
+      usesPackSize(item.value) ? length.valueAsNumber : 1;
+    const alloyTotal=document.createElement('small');
+    alloyTotal.setAttribute('aria-live','polite');
+    function showConversion() {
+      const alloy=isAlloy();
+      const units=unitsPerItem();
+      countTitle.textContent=alloy && units ? (colour.value==='purple' ? 'Purple' : 'Green')+' alloy count ' : 'Count ';
+      colour.hidden=!alloy || Boolean(alloyMultiplier(alloyTier));
+      alloyTotal.hidden=!alloy;
+      if (!alloy) return;
+      const total=quantity.valueAsNumber*units;
+      alloyTotal.textContent=units && Number.isSafeInteger(total) && total>=0
+        ? '× '+units+' = '+total.toLocaleString('en-US')+' base alloys' : 'Select the tile colour to convert the count.';
+    }
     const durationLabel=document.createElement('label');
     const unitLabel=document.createElement('span');
     durationLabel.append(unitLabel,length);
     function showPackSize() {
       durationLabel.hidden=!usesPackSize(item.value);
       unitLabel.textContent=item.value==='fuel' ? 'Fuel per item' : 'Minutes each';
+      showConversion();
     }
     function clearConfirmation() {
       if (fingerprint && previousConfirmations.delete(fingerprint)) saveConfirmations();
@@ -253,11 +279,12 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
       applied=false;
       reportProgress();
     }
-    quantity.oninput=length.oninput=editTile;
+    quantity.oninput=colour.onchange=()=>{showConversion();editTile();};
+    length.oninput=editTile;
     confirm.onclick=()=>{
       if (!selected && (!item.value || !quantity.value || !quantity.checkValidity() ||
-        (usesPackSize(item.value) && (!length.value || !length.checkValidity())))) {
-        showIssue(row,'Choose an item and enter a valid count and any pack size first.');
+        (isAlloy() && !unitsPerItem()) || (usesPackSize(item.value) && (!length.value || !length.checkValidity())))) {
+        showIssue(row,'Check the item, count, and any required colour or pack size first.');
         return;
       }
       if (selected) clearConfirmation();
@@ -273,13 +300,13 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
       reportProgress();
     };
     showPackSize();
-    controls.append(source,item,countLabel,durationLabel,confirm,issue);
+    controls.append(source,item,colour,countLabel,alloyTotal,durationLabel,confirm,issue);
     row.append(preview,controls);
     if (key && !selected && !result.excluded) {
       const toggle=document.createElement('button');
       toggle.type='button';
       toggle.className='btn tile-summary';
-      const describe=()=>{ toggle.textContent=(warehouseItems[item.value]?.label||'Choose item')+' · '+(quantity.value||'?')+(selected?' ✓':' · Review'); };
+      const describe=()=>{ toggle.textContent=(warehouseItems[item.value]?.label||'Choose item')+' · '+(quantity.value||'?')+(isAlloy()?' × '+(unitsPerItem()||'?'):'')+(selected?' ✓':' · Review'); };
       toggle.onclick=()=>{row.classList.add('editing');item.focus();};
       row.addEventListener('input',describe);
       confirm.addEventListener('click',describe);
@@ -288,7 +315,7 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
     }
     (result.excluded ? excludedTiles : !key ? manual : selected ? ready : review).append(row);
     return { selected:()=>selected,row,item,quantity,length,file:result.file,matchedKey:key, fingerprint,
-      originalCount:reading?.count, originalUnits:key==='fuel' ? fuelUnits : minutes };
+      unitsPerItem, originalCount:reading?.count, originalUnits:key==='fuel' ? fuelUnits : minutes };
   }
 
   const thumbnails=document.createElement('div');
@@ -425,13 +452,14 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
     const totals={};
     const seen=new Map();
     const confirmedFingerprints=[];
-    for (const { selected,row,item,quantity,length,file,matchedKey,fingerprint,originalCount,originalUnits } of edits) {
+    for (const { selected,row,item,quantity,length,file,matchedKey,fingerprint,unitsPerItem,originalCount,originalUnits } of edits) {
       if (!selected()) continue;
       const key=item.value;
       const count=quantity.valueAsNumber;
-      const units=usesPackSize(key) ? length.valueAsNumber : 1;
+      const alloy=key==='enhancement-alloys';
+      const units=unitsPerItem();
       if (!key || !Number.isSafeInteger(count) || !quantity.checkValidity() ||
-          !Number.isSafeInteger(units) || units<1 || units>7200 || count*units>maxCount) {
+          !Number.isSafeInteger(units) || units<1 || units>7200 || count*units>warehouseLimit(key)) {
         showIssue(row,'Complete each selected tile with a valid item, count, and any required duration or fuel amount.');
         return;
       }
@@ -444,24 +472,26 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
       // already checks screenshot overlap before these rows reach Apply.
       const portrait=/^(?:orange|purple|blue)-fragments$/.test(key) ||
         (key==='exclusive-fragments' && variant!=='UIarms_fragment_universal_1.png');
+      // Colour is part of the stock identity even though the artwork matches.
       const identity=portrait ? row :
-        usesPackSize(key) ? JSON.stringify([key,units]) :
+        alloy || usesPackSize(key) ? JSON.stringify([key,units]) :
         variant ? JSON.stringify([key,variant,units]) : row;
       if (seen.has(identity)) {
         const previous=seen.get(identity);
         if (previous.count!==count) {
-          showIssue(row,warehouseItems[key].label+' has two different counts ('+previous.count+' and '+count+
+          const describe=(amount,size)=>alloy ? amount+' × '+size : amount;
+          showIssue(row,warehouseItems[key].label+' has two different counts ('+describe(previous.count,previous.units)+' and '+describe(count,units)+
             '). Tap Confirmed on the older tile to exclude it, then continue.',previous.row);
           return;
         }
         continue;
       }
-      seen.set(identity,{count,row});
+      seen.set(identity,{count,units,row});
       totals[key]=(totals[key] ?? 0)+count*units;
       if (fingerprint && matchedKey===key && originalCount===count && originalUnits===units) {
         confirmedFingerprints.push(fingerprint);
       }
-      if (totals[key]>maxCount) {
+      if (totals[key]>warehouseLimit(key)) {
         showIssue(row,'The total for '+warehouseItems[key].label+' is too large.');
         return;
       }
