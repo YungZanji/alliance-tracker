@@ -324,6 +324,13 @@
 .stock-summary strong {display:block;color:var(--text);font-size:1.1rem;overflow-wrap:anywhere;margin-top:5px}
 .warehouse-member-detail select {max-width:100%}
 .warehouse-scan-row .tile-summary {display:none}
+.warehouse-missing { color: var(--gold-text, #e6c98e); overflow-wrap: anywhere; }
+.warehouse-scan-row label > .warehouse-count-crop {
+  grid-area: auto;
+  width: min(100%, 240px);
+  aspect-ratio: 10 / 3;
+  border-radius: 5px;
+}
 [data-review].compact .warehouse-scan-row:not(.editing) {grid-template-columns:48px minmax(0,1fr);align-items:center}
 [data-review].compact .warehouse-scan-row:not(.editing)>div {display:none}
 [data-review].compact .warehouse-scan-row:not(.editing)>.tile-summary {display:block;text-align:left;white-space:normal;min-height:44px}

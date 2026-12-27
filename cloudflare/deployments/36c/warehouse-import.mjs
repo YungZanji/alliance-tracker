@@ -47,6 +47,10 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
   const stop=tools.querySelector('[data-stop]');
   const compact=tools.querySelector('[data-compact]');
   const coverage=tools.querySelector('[data-coverage]');
+  const missing=document.createElement('p');
+  missing.className='warehouse-missing';
+  missing.hidden=true;
+  coverage.after(missing);
   const info=tools.querySelector('details');
   const diagnostics=info.querySelector('textarea');
   info.querySelector('button').onclick=async ()=>{
@@ -117,6 +121,8 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
   function reset() {
     edits=[];
     coverage.replaceChildren();
+    missing.hidden=true;
+    missing.textContent='';
     info.hidden=compact.hidden=true;
     setCompact(false);
     applied=false;
@@ -212,7 +218,7 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
     const source=document.createElement('small');
     source.className='muted';
     source.textContent=[location,
-      result.excluded ? 'Likely outside scoring' : !key ? 'Unmatched icon' :
+      result.possibleMissing ? 'Unrecognized icon' : result.excluded ? 'Likely outside scoring' : !key ? 'Unmatched icon' :
         reviewReasons.includes('Confirm icon') ? 'Suggested icon' : 'Icon matched',
       ...(recognized ? ['Previously confirmed on this device'] : reviewReasons),
       ...(reading?.approximate ? ['Approximate game display'] : [])
@@ -227,7 +233,16 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
     Object.assign(quantity,{ className:'input',type:'number',inputMode:'numeric',min:0,max:warehouseLimit('enhancement-alloys'), step:1,value:reading?.count ?? '' });
     const countLabel=document.createElement('label');
     const countTitle=document.createElement('span');
-    countLabel.append(countTitle,quantity);
+    countLabel.append(countTitle);
+    if (!selected && result.countPreview) {
+      const crop=new Image();
+      crop.className='warehouse-count-crop';
+      crop.alt='Enlarged count from the screenshot';
+      crop.src=URL.createObjectURL(result.countPreview);
+      previewUrls.push(crop.src);
+      countLabel.append(crop);
+    }
+    countLabel.append(quantity);
     if (reading?.approximate && reviewReasons.includes('Confirm count')) {
       const hint=document.createElement('small');
       hint.className='stock-label aging';
@@ -302,7 +317,7 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
     showPackSize();
     controls.append(source,item,colour,countLabel,alloyTotal,durationLabel,confirm,issue);
     row.append(preview,controls);
-    if (key && !selected && !result.excluded) {
+    if ((key || result.possibleMissing) && !selected && !result.excluded) {
       const toggle=document.createElement('button');
       toggle.type='button';
       toggle.className='btn tile-summary';
@@ -313,7 +328,7 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
       describe();
       row.append(toggle);
     }
-    (result.excluded ? excludedTiles : !key ? manual : selected ? ready : review).append(row);
+    (result.excluded ? excludedTiles : !key && !result.possibleMissing ? manual : selected ? ready : review).append(row);
     return { selected:()=>selected,row,item,quantity,length,file:result.file,matchedKey:key, fingerprint,
       unitsPerItem, originalCount:reading?.count, originalUnits:key==='fuel' ? fuelUnits : minutes };
   }
@@ -366,7 +381,7 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
     try {
       const { scanWarehouse }=await import('./warehouse-grid.mjs');
       if (activeScan.signal.aborted) throw activeScan.signal.reason;
-      const { results,ignoredGear,duplicates,coverage:sections={},dimensions=[],engine }=await scanWarehouse(files,(index,total,name,tile,tileTotal) => {
+      const { results,ignoredGear,duplicates,coverage:sections={},dimensions=[],missingScreenshots=[],engine }=await scanWarehouse(files,(index,total,name,tile,tileTotal) => {
         progress.value=Math.min(99,Math.floor(100*(index-1+(tile ? (tile-1)/tileTotal : 0))/total));
         status.textContent='Screenshot '+index+' of '+total+' · '+progress.value+'%';
       },activeScan.signal);
@@ -391,6 +406,12 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
         coverage.append(tag);
       }
       coverage.title='Detected screenshots only. Check that every item is visible.';
+      const possible=candidates.filter(result=>result.possibleMissing).length;
+      const warnings=[];
+      if (possible) warnings.push(possible+' possible missing '+(possible===1?'item':'items')+' in Needs review. Confirm only items you can identify.');
+      if (missingScreenshots.length) warnings.push('No complete tiles detected in '+missingScreenshots.join(', ')+'. Try the original screenshot.');
+      missing.textContent=warnings.join(' ');
+      missing.hidden=!warnings.length;
       info.hidden=false;
       diagnostics.value+='\n'+(engine||'default')+' · '+Math.round(performance.now()-started)+' ms\n'+dimensions.map(v=>v.join('×')).join(', ');
       actions.hidden=true;
@@ -421,7 +442,7 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
       excluded.querySelector('summary').textContent='Outside the scoring list ('+excludedCount+')';
       apply.hidden=!results.length;
       status.textContent=results.length
-        ? (ready.childElementCount+review.childElementCount)+' warehouse matches · '+unmatchedCount+' unmatched · '+excludedCount+' outside scoring'+
+        ? (ready.childElementCount+review.childElementCount-possible)+' warehouse matches · '+unmatchedCount+' unmatched · '+excludedCount+' outside scoring'+
           (ignoredGear ? ' · '+ignoredGear+' gear tiles skipped' : '')+
           (duplicates ? ' · '+duplicates+' overlapping tiles skipped.' : '.')
         : 'No complete warehouse tiles found. Try a full screenshot or enter the counts manually.';

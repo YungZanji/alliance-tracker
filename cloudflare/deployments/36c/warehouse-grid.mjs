@@ -114,6 +114,27 @@ export function warehouseTiles(image,partial=[]) {
   return tiles;
 }
 
+// Only flag a gap bracketed by two visible tiles. Empty trailing slots,
+// cropped rows and neutral panel space should not create inventory.
+function interiorGaps(image,tiles) {
+  const gaps=[];
+  const context=image.getContext('2d');
+  for (const left of tiles) {
+    if (left.column>1) continue;
+    const {size,y,column}=left;
+    const sameRow=tile=>Math.abs(tile.y-y)<size*.10;
+    const right=tiles.find(t=>t.column===column+2 && sameRow(t));
+    if (!right || tiles.some(t=>t.column===column+1 && sameRow(t))) continue;
+    const x=Math.round((left.x+right.x)/2);
+    const occupied=[.09,.91].flatMap(dx=>[.09,.91].map(dy=>{
+      const pixel=context.getImageData(Math.round(x+size*dx),Math.round(y+size*dy),1,1).data;
+      return gridColor.some((v,i)=>Math.abs(pixel[i]-v)>25);
+    }));
+    if (occupied.filter(Boolean).length>=3) gaps.push({x,y,size,column:column+1});
+  }
+  return gaps;
+}
+
 // Full-width captures have the pale warehouse frame at both edges.
 // Retain their calibrated OCR scale and tab coordinates.
 function fullWidthPanel(bitmap) {
@@ -934,6 +955,14 @@ function sameTile(first,second,portrait=false,confirmedCount=false) {
   return portrait ? total<=28000 && (quantity<=7600 || (confirmedCount && total<=21000)) : total<=5400 && quantity<=160;
 }
 
+// Keep the original colours and punctuation. OCR masks can erase a decimal.
+async function countPreview(image,tile) {
+  const crop=canvas(320,96);
+  crop.getContext('2d').drawImage(image,tile.x+.01*tile.size,tile.y+.70*tile.size,
+    .98*tile.size,.294*tile.size,0,0,crop.width,crop.height);
+  return encodePreview(crop);
+}
+
 function encodePreview(preview) {
   const options={ type:'image/jpeg',quality:.82 };
   return typeof preview.convertToBlob==='function' ? preview.convertToBlob(options) :
@@ -953,6 +982,7 @@ async function scan(files,onProgress,signal) {
   const preview=canvas(96,96);
   const previewContext=preview.getContext('2d');
   const results=[];
+  const missingScreenshots=[];
   const coverage={},recoveries=new Map();
   const dimensions=[];
   let tileCount=0;
@@ -976,7 +1006,7 @@ async function scan(files,onProgress,signal) {
       const partial=[];
       const tiles=warehouseTiles(image,partial);
       tileCount+=tiles.length;
-      if (!tiles.length) { image.width=1; continue; }
+      if (!tiles.length) { missingScreenshots.push(file.name); image.width=1; continue; }
       let tab=selectedWarehouseTab(image,tiles[0],fullWidth);
       if (tab==='resources') { image.width=1; continue; }
       let matches=[];
@@ -1221,10 +1251,16 @@ async function scan(files,onProgress,signal) {
             review.push('Badge packs share this icon');
           }
         }
+        // A compressed tile may retain a strong scoring match but miss the
+        // normal icon threshold. Keep the item blank until the player chooses.
+        const possibleMissing=!key && !candidate.excluded && candidate.error<=52 &&
+          candidate.scoringMargin>=6 && (equipmentPage || tile.size<155);
+        if (possibleMissing) review.push('Possible missing item — choose the item and check the count');
         const result={
           ...candidate,file:key ? candidate.file : null,key,minutes:time.value,reading:quantity.value,
           fuelUnits:fuel.value,alloyTier:tier,review,
-          preview:await encodePreview(preview),
+          preview:await encodePreview(preview),possibleMissing,
+          countPreview:!candidate.excluded && (!key || review.length) ? await countPreview(image,tile) : null,
           location:file.name+' · tile '+(position+1),
           uncertain:!key || review.length>0
         };
@@ -1283,6 +1319,16 @@ async function scan(files,onProgress,signal) {
         }
         results.push(result);
       }
+      for (const gap of interiorGaps(image,tiles)) {
+        // Skip rows of equipped gear, which have no warehouse quantity.
+        if (equipmentPage && !tiles.some((tile,i)=>Math.abs(tile.y-gap.y)<gap.size*.1 &&
+            matches[i].keys.some(key=>equipmentMaterials.has(key)))) continue;
+        previewContext.drawImage(image,gap.x,gap.y,gap.size,gap.size,0,0,96,96);
+        results.push({key:'',reading:null,uncertain:true,possibleMissing:true,
+          review:['Possible missing tile — check the screenshot before entering an item'],
+          preview:await encodePreview(preview),countPreview:await countPreview(image,gap),
+          location:file.name+' · column '+(gap.column+1)});
+      }
       // Only recover single-stack materials. Never infer an obscured quantity,
       // a portrait, or a duration. A complete stack always takes precedence.
       for(const tile of partial){
@@ -1298,6 +1344,7 @@ async function scan(files,onProgress,signal) {
         previewContext.drawImage(image,tile.x,tile.y,tile.size,tile.size,0,0,96,96);
         recoveries.set(stockKey,{key,alloyTier:tier,file:hit.file,minutes:1,reading:value,uncertain:true,
           review:['Cropped tile — check item and count'],preview:await encodePreview(preview),
+          countPreview:await countPreview(image,tile),
           location:file.name+' · cropped row, column '+(tile.column+1)});
       }
       priorImages.push(...captured);
@@ -1307,7 +1354,7 @@ async function scan(files,onProgress,signal) {
   for(const row of recoveries.values()){
     if(!results.some(r=>r.key===row.key && r.alloyTier===row.alloyTier))results.push(row);
   }
-  return { results,tileCount,ignoredGear,duplicates,coverage,dimensions,engine:typeof document==='undefined'?'worker':'page' };
+  return { results,tileCount,ignoredGear,duplicates,coverage,dimensions,missingScreenshots,engine:typeof document==='undefined'?'worker':'page' };
 }
 
 export function scanWarehouse(files,onProgress,signal) {
