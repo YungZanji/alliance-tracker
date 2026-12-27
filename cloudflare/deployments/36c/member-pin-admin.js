@@ -24,6 +24,8 @@ const deliveryLabels = {
 const pinLabels = { unissued: '—', active: 'Active', expired: 'Expired', activated: 'Activated' };
 const canInvite = member => member.current && !member.paused && !member.farm;
 const canSelect = member => canInvite(member) && !member.activated;
+const needsReissue = member => canSelect(member) && member.invite?.purpose === 'invite' &&
+  !member.invite.used_at && member.invite.expires_at <= Date.now();
 
 function invitationState(member) {
   const invite = member.invite?.purpose === 'invite' ? member.invite : null;
@@ -138,6 +140,7 @@ export async function mountMemberPinAdmin(main) {
         </div>
       </div>
       <div class="toolbar">
+        <button class="btn btn-secondary" type="button" data-select-pending disabled>Select all in alliance (expired + new)</button>
         <button class="btn btn-secondary" type="button" data-select-shown>Select shown</button>
         <button class="btn btn-secondary" type="button" data-select-not-issued>Select not issued</button>
         <button class="btn btn-secondary" type="button" data-clear-group>Clear selection</button>
@@ -150,6 +153,7 @@ export async function mountMemberPinAdmin(main) {
       </div>
       <p data-group-status></p>
       <div class="toolbar">
+        <button class="btn btn-primary" type="button" data-bulk-reissue disabled>Bulk reissue PINs</button>
         <button class="btn btn-primary" type="button" data-generate disabled>Generate temporary PINs</button>
         <button class="btn btn-secondary" type="button" data-mark-selected-sent disabled>Mark selected as sent</button>
         <button class="btn btn-secondary" type="button" data-export disabled>Export Message Lab JSON</button>
@@ -188,7 +192,7 @@ export async function mountMemberPinAdmin(main) {
   const accessFilter = panel.querySelector('#member-pin-access');
   const select = panel.querySelector('#member-pin-player');
   const controls = Object.fromEntries(['overview','refresh-roster','load-pins','batch','confirm','confirm-copy','generate','generate-confirm','generate-cancel',
-    'export','mark-selected-sent','group-list','group-status','select-shown','select-not-issued','clear-group','member-status','member-actions',
+    'export','mark-selected-sent','group-list','group-status','select-shown','select-not-issued','select-pending','bulk-reissue','clear-group','member-status','member-actions',
     'total-unissued','total-ready','total-reload','total-reissue','total-sent','total-activated','access-action',
     'reissue-confirm','reissue-now','reissue-cancel',
     'issue','copy-instructions','copy-link','copy-uid','copy-pin','mark-sent','manual-copy','pin-status'].map(name => [name, panel.querySelector(`[data-${name}]`)]));
@@ -200,6 +204,7 @@ export async function mountMemberPinAdmin(main) {
   // Raw codes are held in memory only. Reloading them requires an explicit admin action.
   const codes = new Map();
   const group = new Set();
+  let pendingRequest = null;
   const selected = () => members.find(member => member.uid === select.value);
   const availablePin = member => member.invite && codes.get(member.uid)?.version === member.invite.version;
   const canReload = member => canInvite(member) && isOpen(member.invite) && !member.invite.sent_at &&
@@ -212,6 +217,7 @@ export async function mountMemberPinAdmin(main) {
     return member.activated ? 'Recovery active; PIN unavailable here' : 'Active; PIN unavailable here';
   }
   async function refreshRoster() {
+    controls.confirm.hidden = true;
     ({ members, rosterCapturedAt } = await request());
     for (const [uid, code] of codes) {
       const member = members.find(item => item.uid === uid);
@@ -238,6 +244,7 @@ export async function mountMemberPinAdmin(main) {
   const inGroup = member => !group.size || group.has(member.uid);
   const notIssued = member => rosterCapturedAt && canSelect(member) && !member.invite;
   const pendingMembers = () => members.filter(member => inGroup(member) && notIssued(member));
+  const selectedExpired = () => members.filter(member => group.has(member.uid) && needsReissue(member));
   const exportable = () => members.flatMap(member => {
     const code = codes.get(member.uid);
     const invite = member.invite;
@@ -252,10 +259,16 @@ export async function mountMemberPinAdmin(main) {
     const ready = exportable().length;
     const pending = pendingMembers().length;
     const matches = groupMatches();
-    const scope = group.size ? `${group.size} selected` : 'No selection (batch uses all eligible members)';
-    controls['group-status'].textContent = `${matches.length} shown · ${scope} · ${pending} can be issued · ${ready} ready to export`;
-    controls['confirm-copy'].textContent = `Generate temporary PINs for ${pending} ${pending === 1 ? 'member' : 'members'}? The five-day window starts now.`;
-    controls.generate.disabled = busy || !pending;
+    const expired = selectedExpired().length;
+    const scope = group.size ? `${group.size} selected` : 'No selection (generate uses all eligible new members)';
+    const tooMany = group.size && expired+pending>100;
+    controls['group-status'].textContent = `${matches.length} shown · ${scope} · ${expired} expired selected · ${pending} new · ${ready} ready to export` +
+      (tooMany ? ' · Select up to 100 invitations per batch.' : '');
+    controls['select-pending'].disabled = busy || !rosterCapturedAt || !members.some(m => notIssued(m) || needsReissue(m));
+    controls['bulk-reissue'].disabled = busy || !rosterCapturedAt || !expired || tooMany;
+    controls['bulk-reissue'].textContent = expired && pending ? 'Bulk reissue + issue new PINs' : 'Bulk reissue PINs';
+    controls.generate.hidden = expired>0;
+    controls.generate.disabled = busy || !pending || expired>0 || tooMany;
     controls.export.disabled = busy || !ready;
     controls['mark-selected-sent'].disabled = busy || !selectedUnsent().length;
     controls['select-shown'].disabled = busy || !matches.some(canSelect);
@@ -273,7 +286,7 @@ export async function mountMemberPinAdmin(main) {
         else if (canReload(member)) totals.reload++;
       }
       if (delivery === 'sent') totals.sent++;
-      if (pin === 'expired' && canSelect(member)) totals.reissue++;
+      if (needsReissue(member)) totals.reissue++;
       if (pin === 'activated') totals.activated++;
     }
     for (const [key, count] of Object.entries(totals)) controls[`total-${key}`].textContent = count;
@@ -374,14 +387,27 @@ export async function mountMemberPinAdmin(main) {
   }
 
   async function change(body) {
+    if (busy) return;
     busy = true;
     show('');
     controls.confirm.hidden = true;
     render();
     try {
       const result = await request(body);
+      if (body.action === 'reissue-group' && result.issued.length) {
+        // Keep export scoped to this batch even when the admin had other codes loaded.
+        group.clear();
+        for (const code of result.issued) group.add(code.uid);
+      }
       for (const code of result.issued ?? []) codes.set(code.uid, code);
       await refreshRoster();
+      if (body.action === 'reissue-group') {
+        const issued = result.issued.length;
+        const skipped = body.invitations.length-issued;
+        show(`${issued} PINs issued. ${skipped} skipped because their status changed. ` +
+          (issued ? 'Check the ready count and export Message Lab JSON.' : 'Refresh the roster and select again.'));
+        return;
+      }
       show(body.action === 'pause' ? 'Account access paused.' :
         body.action === 'restore' ? 'Manual pause removed. Access follows the roster.' :
         body.action === 'mark-sent' ? 'Marked as sent.' :
@@ -457,6 +483,17 @@ export async function mountMemberPinAdmin(main) {
     controls.confirm.hidden = true;
     renderGroupStatus();
   });
+  controls['select-pending'].addEventListener('click', () => {
+    group.clear();
+    groupSearch.value = deliveryFilter.value = pinFilter.value = '';
+    accessFilter.value = 'current';
+    for (const member of members) {
+      if (notIssued(member) || needsReissue(member)) group.add(member.uid);
+    }
+    controls.confirm.hidden = true;
+    show('Selected current members with expired or missing invitations. Uncheck anyone you want to skip.');
+    renderGroupList();
+  });
   controls['select-shown'].addEventListener('click', () => {
     for (const member of groupMatches().filter(canSelect)) group.add(member.uid);
     controls.confirm.hidden = true;
@@ -484,6 +521,7 @@ export async function mountMemberPinAdmin(main) {
   });
   controls['load-pins'].addEventListener('click', () => change({ action: 'load-pins' }));
   controls['refresh-roster'].addEventListener('click', async () => {
+    controls.confirm.hidden = true;
     busy = true;
     render();
     try {
@@ -496,9 +534,28 @@ export async function mountMemberPinAdmin(main) {
       render();
     }
   });
-  controls.generate.addEventListener('click', () => { controls.confirm.hidden = false; });
+  controls.generate.addEventListener('click', () => {
+    const pending = pendingMembers();
+    if (busy || !pending.length) return;
+    pendingRequest = group.size ? { action:'issue-group', uids:pending.map(m=>m.uid) } : { action:'issue-all' };
+    controls['confirm-copy'].textContent = `Generate temporary PINs for ${pending.length} new members? The five-day window starts now.`;
+    controls['generate-confirm'].textContent = 'Generate now';
+    controls.confirm.hidden = false;
+  });
+  controls['bulk-reissue'].addEventListener('click', () => {
+    const expired = selectedExpired();
+    const fresh = pendingMembers();
+    if (busy || !group.size || !expired.length || expired.length+fresh.length>100) return;
+    const invitations = [...expired,...fresh].map(({uid,invite}) => ({uid,version:invite?.version ?? null}));
+    pendingRequest = {action:'reissue-group',invitations};
+    controls['confirm-copy'].textContent = `Reissue ${expired.length} expired PINs and issue ${fresh.length} first invitations for ${invitations.length} current members? PINs expire in five days. Export and send after confirming.`;
+    controls['generate-confirm'].textContent = 'Confirm and issue';
+    controls.confirm.hidden = false;
+  });
   controls['generate-cancel'].addEventListener('click', () => { controls.confirm.hidden = true; });
-  controls['generate-confirm'].addEventListener('click', () => change(group.size ? { action: 'issue-group', uids: [...group] } : { action: 'issue-all' }));
+  controls['generate-confirm'].addEventListener('click', () => {
+    if (!busy && !controls.confirm.hidden && pendingRequest) change(pendingRequest);
+  });
   controls.export.addEventListener('click', exportInvitations);
   controls['mark-selected-sent'].addEventListener('click', () => {
     const invitations = selectedUnsent().map(({ uid, invite }) => ({ uid, version: invite.version }));

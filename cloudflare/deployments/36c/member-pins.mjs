@@ -335,7 +335,7 @@ async function issueInvites(env, targets, purpose, previousVersion = null) {
   const expiresAt = now + (isRecovery ? day : 5 * day);
   const issued = [];
   const statements = [];
-  for (const { uid } of targets) {
+  for (const { uid, expectedVersion = previousVersion, expiredOnly = false } of targets) {
     let pin, fingerprint, version;
     const saved = isRecovery ? await db.prepare('SELECT salt,digest FROM local_member_pins WHERE uid=?').bind(uid).first() : null;
     do {
@@ -349,12 +349,14 @@ async function issueInvites(env, targets, purpose, previousVersion = null) {
         AND NOT EXISTS(SELECT 1 FROM players WHERE uid=? AND is_admin=1)
         AND NOT EXISTS(SELECT 1 FROM member_access_pauses WHERE uid=?)
         ${currentMemberGuard}
-        AND (? IS NULL OR EXISTS(SELECT 1 FROM local_member_invites WHERE uid=? AND version=? AND purpose='invite'))
+        AND (? IS NULL OR EXISTS(SELECT 1 FROM local_member_invites WHERE uid=? AND version=? AND purpose='invite'
+          AND (?=0 OR (used_at IS NULL AND expires_at<=?))))
         ON CONFLICT(uid) DO UPDATE SET version=excluded.version,purpose=excluded.purpose,
         pin_key=excluded.pin_key,expires_at=excluded.expires_at,sent_at=NULL,used_at=NULL,claim_hash=NULL,claim_expires_at=NULL
         WHERE ?=1 OR local_member_invites.version=?`)
       .bind(uid, version, purpose, fingerprint, expiresAt, uid, Number(isRecovery), uid, uid,
-        ...(rosterIsLocal ? [uid, uid] : []), previousVersion, uid, previousVersion, Number(isRecovery), previousVersion));
+        ...(rosterIsLocal ? [uid, uid] : []), expectedVersion, uid, expectedVersion,
+        Number(expiredOnly), now, Number(isRecovery), expectedVersion));
     issued.push({ uid, version, pin, expiresAt, purpose });
   }
   if (!statements.length) return json({ ok: true, issued: [] });
@@ -393,7 +395,7 @@ async function manage(request, env, ctx, tracker) {
     const result = await env.DB.batch(invitations.map(row => update.bind(now, clean(row.uid), clean(row.version))));
     return json({ ok: true, updated: result.reduce((count, row) => count + row.meta.changes, 0) });
   }
-  const issuanceActions = ['issue-all', 'issue-group', 'issue', 'reissue', 'recover', 'load-pins'];
+  const issuanceActions = ['issue-all', 'issue-group', 'reissue-group', 'issue', 'reissue', 'recover', 'load-pins'];
   if (issuanceActions.includes(body?.action) && !scan) {
     return fail('Run Pull + Sync Duel / 36C Growth and wait for the roster upload before managing PINs.', 409);
   }
@@ -410,6 +412,29 @@ async function manage(request, env, ctx, tracker) {
       pin: await temporaryPinFor(env, uid, invite.version)
     })));
     return json({ ok: true, issued });
+  }
+  if (body?.action === 'reissue-group') {
+    // A null version is a first invitation. Never turn a stale selection
+    // into permission to replace a newer PIN or to start account recovery.
+    const { invitations } = body;
+    if (!Array.isArray(invitations) || !invitations.length || invitations.length>100 ||
+        invitations.some(row => typeof row?.uid!=='string' || !validUid(row.uid) ||
+          (row.version!==null && (!clean(row.version) || row.version.length>64))) ||
+        new Set(invitations.map(row=>row.uid)).size!==invitations.length) {
+      return fail('Select up to 100 distinct members for invitations.', 400);
+    }
+    const roster = new Map((await listMembers(env)).map(member => [member.uid,member]));
+    const now = Date.now();
+    const targets = [];
+    for (const {uid,version} of invitations) {
+      const member = roster.get(uid);
+      if (!member?.current || member.activated || member.paused || member.farm) continue;
+      const invite = member.invite;
+      if ((invite?.version ?? null) !== version) continue;
+      if (invite && (invite.purpose!=='invite' || invite.used_at || !(invite.expires_at<=now))) continue;
+      targets.push({ uid, expectedVersion:version, expiredOnly:true });
+    }
+    return issueInvites(env, targets, 'invite');
   }
   if (body?.action === 'issue-all' || body?.action === 'issue-group') {
     const roster = await listMembers(env);
