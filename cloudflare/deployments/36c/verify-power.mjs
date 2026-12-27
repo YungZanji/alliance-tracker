@@ -34,7 +34,13 @@ assert.deepEqual(data.own.map(x=>x.metrics.armyKill),[20,10]);
  assert.deepEqual(data.trend.map(x=>x.metrics.armyKill),[10,20]);
  assert.equal((trendChart(data.trend,"armyKill").match(/<circle /g)||[]).length,4);
  assert.match(trendChart(data.trend,"heroPower"),/No saved readings/);
-assert.deepEqual([tier(270000001),tier(270000000),tier(160000000),tier(60000000)],['Elite','Advanced','Intermediate','Regular']);
+assert.deepEqual([325e6,325e6-1,210e6,210e6-1,110e6,110e6-1,0].map(tier),
+ ['Elite','Advanced','Advanced','Intermediate','Intermediate','Regular','Regular']);
+user={publicId:'p1',isAdmin:true};
+assert.equal((await call('/api/admin/power',{roster:[{uid:'4',name:'Unscanned',status:'member'}]})).status,200);
+const unscanned=(await (await call('/api/power')).json()).rows.find(r=>r.name==='Unscanned');
+assert.equal(unscanned.tier,null);
+assert.equal(unscanned.rank,null);
 const nearby={date:'2026-11-22T20:00:00Z',metrics:{armyKill:25}};
 assert.deepEqual(weeklyPoints([...data.trend,nearby],'armyKill').map(p=>p.metrics.armyKill),[10,25]);
 assert.deepEqual(weeklyPoints([nearby,{date:'2026-11-23T20:00:00Z',gameSunday:'2026-11-22',metrics:{armyKill:30}}],'armyKill').map(p=>p.metrics.armyKill),[30]);

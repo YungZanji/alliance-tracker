@@ -16,7 +16,7 @@ export function pairs(scans) {
  }
  return result;
 }
-export const tier=p=>p>270e6?'Elite':p>160e6?'Advanced':p>60e6?'Intermediate':'Regular';
+export const tier=p=>p>=325e6?'Elite':p>=210e6?'Advanced':p>=110e6?'Intermediate':'Regular';
 export async function power(request,env,ctx,portal) {
  const admin=new URL(request.url).pathname.startsWith('/api/admin/');
  const auth=await portal.fetch(new Request(new URL('/api/auth/me',request.url),{headers:request.headers}),env,ctx);
