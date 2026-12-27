@@ -246,6 +246,8 @@ async function templates() {
 
 const coarseOffsets=[-3,0,3].flatMap(y=>[-2,0,2].map(x=>(y*matchSize+x)*4));
 const exactOffsets=[-4,-2,0,2,4].flatMap(y=>[-3,0,3].map(x=>(y*matchSize+x)*4));
+const fineOffsets=Array.from({length:11},(_,i)=>i-5).flatMap(y=>
+  Array.from({length:9},(_,i)=>(y*matchSize+i-4)*4));
 
 function score(pixels,icon,coarse) {
   const offsets=coarse ? coarseOffsets : exactOffsets;
@@ -268,13 +270,49 @@ function score(pixels,icon,coarse) {
   return Math.sqrt(best);
 }
 
+// Shift by single pixels and ignore the duration and
+// count bands. Require a clear winner across the supplied templates.
+function confirmArtwork(pixels,icons,limit,gap) {
+  let winner,first=Infinity,second=Infinity;
+  for (const icon of icons) {
+    let best=Infinity;
+    for (const {dense} of icon.scales) {
+      for (const offset of fineOffsets) {
+        let error=0,n=0;
+        for (let i=0;i<dense.length;i+=4) {
+          const at=dense[i]+offset;
+          if (at<9*matchSize*4 || at>=30*matchSize*4) continue;
+          const r=pixels[at]-dense[i+1],g=pixels[at+1]-dense[i+2],b=pixels[at+2]-dense[i+3];
+          error+=r*r+g*g+b*b;
+          n++;
+        }
+        if (n>60) best=Math.min(best,Math.sqrt(error/(3*n)));
+      }
+    }
+    if(best<first) { second=first;first=best;winner=icon.file; }
+    else second=Math.min(second,best);
+  }
+  return first<=limit && second-first>=gap ? winner : null;
+}
+
+// Equipped gear shows gold sockets along the bottom left instead of a
+// stack count. Check the actual strip, not the tile's position in the grid.
+function gearSockets(image,tile) {
+  const pixels=labelPixels(image,tile,[.06,.76,.52,.16],26,8).data;
+  let gold=0;
+  for (let i=0;i<pixels.length;i+=4) {
+    if (pixels[i]>228 && pixels[i+1]>191 && pixels[i+2]<97) gold++;
+  }
+  return gold>=10;
+}
+
 function match(image,tile,icons,patch) {
   patch.drawImage(image,tile.x,tile.y,tile.size,tile.size,0,0,matchSize,matchSize);
   const pixels=patch.getImageData(0,0,matchSize,matchSize).data;
   return classifyPixels(pixels,icons);
 }
 
-function classifyPixels(pixels,icons) {
+function classifyPixels(pixels,icons,refine=false) {
   const coarse=icons.map(icon => ({ icon,error:score(pixels,icon,true) })).sort((a,b)=>a.error-b.error);
   const shortlist=[
     ...coarse.filter(({icon})=>icon.keys.length).slice(0,16),
@@ -282,6 +320,12 @@ function classifyPixels(pixels,icons) {
   ];
   const matches=shortlist.map(({icon:{file,keys,label,...icon}}) =>
     ({ file,keys,label,error:score(pixels,icon,false) })).sort((a,b)=>a.error-b.error);
+  // A red crystal can look like a generic frame or another red reward.
+  // Compare the central artwork with BOTH scoring and excluded runners-up.
+  if (refine) {
+    const winner=confirmArtwork(pixels,shortlist.map(row=>row.icon),38,10);
+    return winner ? matches.find(row=>row.file===winner) : null;
+  }
   const best=matches.find(row=>row.keys.length);
   const excluded=matches.find(row=>!row.keys.length);
   const competitor=matches.find(other => other.keys.length && !other.keys.some(key => best.keys.includes(key)));
@@ -559,17 +603,30 @@ function verifyDigits(image,tile,result,observed) {
       textCrop(image,{...tile,normalized:true},false,threshold,false),false,true)).filter(Boolean);
     const original=String(count),suggestion=String(values[0]);
     // A 5 has a flat cap, a left stem above the waist and a right stem
-    // below it. Correct only the leading glyph and preserve every other
-    // digit. A contradictory suffix or ambiguous shape must remain in review.
-    if (/^[29][0-9]{1,3}$/.test(original) && suggestion.length===original.length &&
-        suggestion.startsWith('5') &&
+    // below it. Two adjacent 5s can both look like 9s. For a second
+    // correction require two OCR votes for the entire proposed number.
+    if (original.length>=2 && suggestion.startsWith('5') && suggestion.length===original.length &&
         values.length>=4 && values.every(value=>value===values[0])) {
-      const confirmed=original.slice(1)===suggestion.slice(1) && [185,210].every(t=>{
-        const crop=textCrop(image,tile,false,t,false);
-        return templateDigits(crop)===values[0] && leadingFive(crop,original.length);
-      });
-      if (confirmed) return {value:{count:values[0],approximate:false},agreed:true};
-      return {...result,agreed:false,conflict:true};
+      const firstOnly=/^[29]/.test(original) && original.slice(1)===suggestion.slice(1);
+      const pair=/^[259][29][0-9]{2}$/.test(original) && suggestion.startsWith('55') &&
+        original.slice(2)===suggestion.slice(2);
+      if (firstOnly || pair) {
+        // A strict crop may reject a blurred digit. Require two complete
+        // readings and veto any different number or contradictory shape.
+        let confirmations=0;
+        const consistent=[170,185,195,210].every(t=>{
+          const crop=textCrop(image,tile,false,t,false);
+          const native=templateDigits(crop);
+          if (native==null) return true;
+          confirmations++;
+          return native===values[0] && leadingFive(crop,original.length,pair ? 2 : 1);
+        });
+        if (consistent && confirmations>=2) {
+          const votes=observed.filter(v=>v.count===values[0]).length;
+          return {value:{count:values[0],approximate:false},agreed:!pair || votes>=2};
+        }
+        return {...result,agreed:false,conflict:true};
+      }
     }
     if(values.length>=3 && new Set(values).size===1 && values[0]!==count){
       const repeat=suggestion.length===original.length+1 && [...suggestion].some((v,i)=>
@@ -601,7 +658,7 @@ function verifyDigits(image,tile,result,observed) {
 
 // A 5 has a flat top, an open upper right and an open lower left.
 // A 9 has an enclosed upper loop. Check ink directly, independently of OCR.
-function leadingFive(crop,digits=4) {
+function leadingFive(crop,digits=4,required=1) {
   const {width,height}=crop;
   const pixels=crop.getContext('2d').getImageData(0,0,width,height).data;
   const ink=(x,y)=>pixels[4*(y*width+x)]===0;
@@ -629,18 +686,23 @@ function leadingFive(crop,digits=4) {
   if(w<20 || h<35 || first.left<=12 || (comma && (comma.top<first.top+.62*h ||
       comma.right-comma.left>w*.55)) || suffix.some(r=>Math.abs(r.top-first.top)>4 ||
         Math.abs(r.bottom-first.bottom)>4)) return false;
-  function density(x1,x2,y1,y2){
-    let black=0,total=0;
-    for(let y=Math.floor(h*y1);y<h*y2;y++)
-      for(let x=Math.floor(w*x1);x<w*x2;x++){
-        if(ink(first.left+x,first.top+y)) black++;
-        total++;
-      }
-    return black/total;
+  function hasFiveShape(glyph) {
+    const w=glyph.right-glyph.left+1,h=glyph.bottom-glyph.top+1;
+    if (w<20 || h<35) return false;
+    function density(x1,x2,y1,y2){
+      let black=0,total=0;
+      for(let y=Math.floor(h*y1);y<h*y2;y++)
+        for(let x=Math.floor(w*x1);x<w*x2;x++){
+          if(ink(glyph.left+x,glyph.top+y)) black++;
+          total++;
+        }
+      return black/total;
+    }
+    return density(.12,.88,.04,.12)>.85 && density(.06,.26,.21,.32)>.85 &&
+      density(.63,.97,.21,.32)<.08 && density(.15,.79,.38,.44)>.75 &&
+      density(.05,.37,.56,.65)<.1 && density(.76,.94,.56,.65)>.8;
   }
-  return density(.12,.88,.04,.12)>.85 && density(.06,.26,.21,.32)>.85 &&
-    density(.63,.97,.21,.32)<.08 && density(.15,.79,.38,.44)>.75 &&
-    density(.05,.37,.56,.65)<.1 && density(.76,.94,.56,.65)>.8;
+  return hasFiveShape(first) && (required===1 || hasFiveShape(suffix[0]));
 }
 
 async function readLabel(worker,image,tile,topLabel,parse) {
@@ -759,6 +821,14 @@ async function readPasses(worker,image,tile,topLabel,parse) {
   if (!topLabel && !small && candidates.length===2) {
     const five=candidates.find(r=>/^5[0-9]{3}$/.test(String(r.value.count)));
     const nine=candidates.find(r=>r.value.count===five?.value.count+4000);
+    // Rounded lettering can give several weak 9s alongside a clear 5.
+    // Require the whole number and the leading stroke in both samplers.
+    if (five && nine && five.confidence>=90 && nine.confidence<70 &&
+        !five.value.approximate && !nine.value.approximate &&
+        [false,true].every(normalized=>[175,210].every(t=>{
+          const crop=textCrop(image,{...tile,normalized},false,t,false);
+          return templateDigits(crop,false,true)===five.value.count && leadingFive(crop);
+        }))) return {value:five.value,agreed:true};
     if(five && nine && five.confidence>=75 && nine.confidence>=70 &&
         !five.value.approximate && !nine.value.approximate &&
         [175,210].every(t=>leadingFive(textCrop(image,tile,false,t,false)))) {
@@ -975,6 +1045,7 @@ async function scan(files,onProgress,signal) {
   const worker=reader.value;
   if (reference.status==='rejected') { await worker.terminate(); throw reference.reason; }
   const icons=reference.value;
+  const speedIcons=icons.filter(speedupTemplate);
   const patch=canvas(matchSize,matchSize).getContext('2d',{willReadFrequently:true});
   const fingerprint=canvas(20,20).getContext('2d',{willReadFrequently:true});
   const priorImages=[];
@@ -1009,11 +1080,14 @@ async function scan(files,onProgress,signal) {
       if (!tiles.length) { missingScreenshots.push(file.name); image.width=1; continue; }
       let tab=selectedWarehouseTab(image,tiles[0],fullWidth);
       if (tab==='resources') { image.width=1; continue; }
+      const directSpeedup=tab==='speedup';
+      const pageIcons=directSpeedup ? speedIcons : icons;
       let matches=[];
       for (const [position,tile] of tiles.entries()) {
         if (signal?.aborted) throw signal.reason;
         if (position%4===0 && typeof document!=='undefined') await new Promise(resolve=>setTimeout(resolve,0));
-        matches.push(match(image,tile,icons,patch));
+        if(position%4===0) onProgress(index+1,files.length,file.name,position+1,tiles.length,'icons');
+        matches.push(match(image,tile,pageIcons,patch));
       }
       // An obscured or cropped header can still be identified by a run of
       // strongly matched character fragments, independent of tab order.
@@ -1023,9 +1097,8 @@ async function scan(files,onProgress,signal) {
         matches.some(hit=>hit.error<=41 && hit.keys.some(key=>equipmentMaterials.has(key)));
       const speedMatches=matches.filter(hit=>/speedup/i.test(hit.excluded) ||
         (hit.error<57 && hit.keys.some(speedup)));
-      const speedupPage=tab==='speedup' || speedMatches.length>=4 && speedMatches.length>=tiles.length*.60;
-      if (speedupPage) {
-        const speedIcons=icons.filter(speedupTemplate);
+      const speedupPage=directSpeedup || speedMatches.length>=4 && speedMatches.length>=tiles.length*.60;
+      if (speedupPage && !directSpeedup) {
         matches=tiles.map(tile=>match(image,tile,speedIcons,patch));
       }
       const section=speedupPage?'speedup':equipmentPage?'equipment':tab;
@@ -1034,8 +1107,15 @@ async function scan(files,onProgress,signal) {
       const usedDuplicates=new Set();
       for (const [position,tile] of tiles.entries()) {
         if (signal?.aborted) throw signal.reason;
-        if (position%4===0) onProgress(index+1,files.length,file.name,position+1,tiles.length);
+        onProgress(index+1,files.length,file.name,position+1,tiles.length,'counts');
         let candidate=matches[position];
+        // Equipped items have no quantity. Do not run repeated number OCR on
+        // their level, portrait and stars. Always keep possible materials.
+        const equipped=tab==='equipment' && (candidate.excluded || candidate.error>59) && gearSockets(image,tile);
+        if ((equipmentPage || equipped) && !candidate.keys.some(key=>equipmentMaterials.has(key))) {
+          ignoredGear++;
+          continue;
+        }
         // The printed S4 mark distinguishes the ticket from similar gold avatar art.
         // Only check it when the ticket is already the best warehouse candidate.
         let verifiedTicket=false;
@@ -1064,8 +1144,14 @@ async function scan(files,onProgress,signal) {
           suggestedTicket=!verifiedTicket && votes>=2;
           if (verifiedTicket || suggestedTicket) candidate={...candidate,excluded:'',reference:candidate.file};
         }
-        const bestKey=candidate.keys[0];
         const frame=tileFrame(image,tile);
+        const mineralCheck=tab==='hero' && frame==='red' && !candidate.excluded &&
+          candidate.error<=60 && candidate.margin>=-6 &&
+          (candidate.keys[0]==='breakthrough-minerals' || candidate.keys[0]==='fuel') &&
+          classifyPixels(labelPixels(image,tile,[0,0,1,1],matchSize,matchSize).data,icons,true);
+        const redMineral=mineralCheck?.keys?.[0]==='breakthrough-minerals';
+        if (redMineral) candidate={...candidate,...mineralCheck,reference:mineralCheck.file};
+        const bestKey=candidate.keys[0];
         const weapon=tab==='hero' && frame==='orange' && bestKey==='exclusive-fragments' &&
           candidate.error<=49 && candidate.margin>=-10 && weaponRim(image,tile);
         if (weapon) candidate={...candidate,excluded:'',reference:candidate.file};
@@ -1116,10 +1202,6 @@ async function scan(files,onProgress,signal) {
           if(suggestedChest)candidate={...candidate,excluded:'',reference:candidate.file};
         }
         const { keys }=candidate;
-        if (equipmentPage && !keys.some(key=>equipmentMaterials.has(key))) {
-          ignoredGear++;
-          continue;
-        }
         let capture;
         if (!candidate.excluded) {
           const reference=portraitFamily(keys[0],candidate.file) ? keys[0] : candidate.reference;
@@ -1142,7 +1224,10 @@ async function scan(files,onProgress,signal) {
           candidate.error<=43 && candidate.scoringMargin>=8 && candidate.margin>=-5;
         const fuelFrame=proposed==='fuel' && ['purple','green'].includes(frame) && candidate.error<=40 &&
           candidate.scoringMargin>=18 && candidate.margin>=-5;
-        const looksLikeScoringItem=purplePortrait || suggestedChest || weapon || verifiedTicket || suggestedTicket || verifiedModule || fragmentFrame || confidentFragment ||
+        const closeSpeedup=speedupPage && speedup(proposed) && !candidate.excluded &&
+          candidate.error<=62 && candidate.margin>=0 && (candidate.error>58 || candidate.margin<1) &&
+          confirmArtwork(labelPixels(image,tile,[0,0,1,1],matchSize,matchSize).data,speedIcons,48,8)===candidate.file;
+        const looksLikeScoringItem=redMineral || closeSpeedup || purplePortrait || suggestedChest || weapon || verifiedTicket || suggestedTicket || verifiedModule || fragmentFrame || confidentFragment ||
           pluginFrame || fuelFrame ||
           (speedupPage && speedup(proposed) && candidate.error<=58 && candidate.margin>=1) ||
           (candidate.error<=59 && (candidate.margin>=2 || candidate.error<=45 && candidate.margin>=-2));
@@ -1214,15 +1299,16 @@ async function scan(files,onProgress,signal) {
           classifyPixels(labelPixels(image,tile,[0,0,1,1],matchSize,matchSize).data,icons);
         const verifiedFragment=universalCandidate && universalCandidate.file===candidate.file &&
           universalCandidate.error<=49 && universalCandidate.margin>=-5 && universalCandidate.scoringMargin>=12;
-        // Both red mineral variants share the same scoring rule. Require
+        // Additional evidence for previously validated red mineral templates. Require
         // the exact artwork in both samplers and a red Hero inventory frame.
-        const mineral=tab==='hero' && frame==='red' && key==='breakthrough-minerals' &&
+        const mineral=!redMineral && tab==='hero' && frame==='red' && key==='breakthrough-minerals' &&
           /^hero_fragment_weapon_break_0[01]\.png$/.test(candidate.file) && !candidate.excluded &&
           candidate.error<=52 && candidate.margin>=2 && candidate.scoringMargin>=7.5 &&
           classifyPixels(labelPixels(image,tile,[0,0,1,1],matchSize,matchSize).data,icons);
         const verifiedMineral=mineral && mineral.file===candidate.file && !mineral.excluded &&
           mineral.error<=52 && mineral.margin>=2 && mineral.scoringMargin>=7.5;
-        const confidentFamily=purplePortrait || verifiedMineral || verifiedFuel || verifiedFragment || weapon || universal || verifiedModule || verifiedTicket || confidentFragment || confidentPortrait || confidentAwakening ||
+        const confidentFamily=redMineral || (closeSpeedup && time.agreed) ||
+          purplePortrait || verifiedMineral || verifiedFuel || verifiedFragment || weapon || universal || verifiedModule || verifiedTicket || confidentFragment || confidentPortrait || confidentAwakening ||
           (speedup(key) && speedupPage && time.agreed && candidate.error<=58 && candidate.margin>=1) ||
           (key==='forging-stones' && candidate.error<=43 && candidate.margin>=-2 && candidate.scoringMargin>=18) ||
           (key==='orange-skill-books' && candidate.error<=37 && candidate.margin>=4 && candidate.scoringMargin>=12) ||

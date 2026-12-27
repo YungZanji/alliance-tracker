@@ -381,10 +381,15 @@ export function mountWarehouseImport(host, applyDraft, getMemberId=()=>null, onP
     try {
       const { scanWarehouse }=await import('./warehouse-grid.mjs');
       if (activeScan.signal.aborted) throw activeScan.signal.reason;
-      const { results,ignoredGear,duplicates,coverage:sections={},dimensions=[],missingScreenshots=[],engine }=await scanWarehouse(files,(index,total,name,tile,tileTotal) => {
-        progress.value=Math.min(99,Math.floor(100*(index-1+(tile ? (tile-1)/tileTotal : 0))/total));
-        status.textContent='Screenshot '+index+' of '+total+' · '+progress.value+'%';
+      const { results,ignoredGear,duplicates,coverage:sections={},dimensions=[],missingScreenshots=[],engine }=await scanWarehouse(files,(index,total,name,tile,tileTotal,phase) => {
+        const reading=phase==='counts';
+        const fraction=tile ? (reading ? .2+.8*(tile-1)/tileTotal : .2*(tile-1)/tileTotal) : 0;
+        progress.value=Math.min(99,Math.floor(100*(index-1+fraction)/total));
+        const task=tile ? (reading ? 'Reading counts' : 'Matching icons')+' '+tile+'/'+tileTotal : 'Opening image';
+        status.textContent='Screenshot '+index+' of '+total+' · '+task+' · '+progress.value+'%';
       },activeScan.signal);
+      progress.value=99;
+      status.textContent='Preparing tile review…';
       const memberId=getMemberId();
       confirmationStorageKey=memberId ? 'warehouse-scan-confirmations-v1:'+memberId : '';
       previousConfirmations=new Set();
